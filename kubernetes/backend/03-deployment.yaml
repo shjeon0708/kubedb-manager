@@ -1,0 +1,52 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: kubedb-manager-backend
+  namespace: kubedb-manager
+  labels:
+    app: kubedb-manager-backend
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: kubedb-manager-backend
+  template:
+    metadata:
+      labels:
+        app: kubedb-manager-backend
+    spec:
+      serviceAccountName: kubedb-manager-backend
+      containers:
+        - name: backend
+          # Built locally and imported into containerd (see the installation manual).
+          image: kubedb-manager-backend:0.1.0
+          imagePullPolicy: IfNotPresent
+          ports:
+            - containerPort: 8000
+          env:
+            - name: KUBE_NAMESPACE
+              value: kubedb-demo
+            - name: ADMIN_USERNAME
+              value: admin
+            - name: ADMIN_PASSWORD_HASH
+              valueFrom:
+                secretKeyRef:
+                  name: kubedb-manager-backend-secret
+                  key: ADMIN_PASSWORD_HASH
+            - name: JWT_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: kubedb-manager-backend-secret
+                  key: JWT_SECRET
+          readinessProbe:
+            httpGet:
+              path: /api/health
+              port: 8000
+            initialDelaySeconds: 3
+            periodSeconds: 10
+          resources:
+            requests:
+              cpu: 100m
+              memory: 128Mi
+            limits:
+              memory: 256Mi

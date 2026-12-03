@@ -1,0 +1,14 @@
+# ClusterIP only. External access goes through Tailscale or a port-forward, not a public NodePort.
+apiVersion: v1
+kind: Service
+metadata:
+  name: kubedb-manager-backend
+  namespace: kubedb-manager
+spec:
+  type: ClusterIP
+  selector:
+    app: kubedb-manager-backend
+  ports:
+    - name: http
+      port: 8000
+      targetPort: 8000

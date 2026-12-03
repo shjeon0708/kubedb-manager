@@ -1,0 +1,37 @@
+# ServiceAccount for the backend (lives in kubedb-manager).
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: kubedb-manager-backend
+  namespace: kubedb-manager
+---
+# Least-privilege Role, limited to the kubedb-demo namespace where PostgreSQL clusters run.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: kubedb-manager-backend
+  namespace: kubedb-demo
+rules:
+  - apiGroups: ["postgresql.cnpg.io"]
+    resources: ["clusters"]
+    verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
+  - apiGroups: [""]
+    resources: ["secrets"]
+    verbs: ["get", "list", "create", "delete"]
+  - apiGroups: [""]
+    resources: ["pods"]
+    verbs: ["get", "list", "watch"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: kubedb-manager-backend
+  namespace: kubedb-demo
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: kubedb-manager-backend
+subjects:
+  - kind: ServiceAccount
+    name: kubedb-manager-backend
+    namespace: kubedb-manager
