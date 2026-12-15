@@ -200,7 +200,7 @@ func (s *Server) namespaces(w http.ResponseWriter, _ *http.Request) {
 func (s *Server) withLag(ctx context.Context, dbs []database.Database) map[string]database.Diagnosis {
 	targets := make([]monitoring.Target, 0, len(dbs))
 	for _, d := range dbs {
-		targets = append(targets, monitoring.Target{Namespace: d.Namespace, Name: d.Name, Instances: d.Instances})
+		targets = append(targets, targetOf(d))
 	}
 	lags, err := s.metrics.ReplicationLag(ctx, targets)
 	if err != nil {
@@ -311,7 +311,7 @@ func (s *Server) databaseMetrics(w http.ResponseWriter, r *http.Request) {
 		s.writeError(w, r, err)
 		return
 	}
-	out, err := s.metrics.Range(r.Context(), monitoring.Target{Namespace: d.Namespace, Name: d.Name, Instances: d.Instances}, rng)
+	out, err := s.metrics.Range(r.Context(), targetOf(d.Database), rng)
 	if err != nil {
 		s.writeError(w, r, err)
 		return
@@ -429,7 +429,7 @@ func (s *Server) overview(w http.ResponseWriter, r *http.Request) {
 	}
 
 	for _, d := range dbs {
-		cur, err := s.metrics.Current(ctx, monitoring.Target{Namespace: d.Namespace, Name: d.Name, Instances: d.Instances})
+		cur, err := s.metrics.Current(ctx, targetOf(d))
 		if err != nil {
 			var ae *apperr.Error
 			if errors.As(err, &ae) && ae.Kind == apperr.Unavailable {
@@ -440,6 +440,14 @@ func (s *Server) overview(w http.ResponseWriter, r *http.Request) {
 		out.Usage = append(out.Usage, usage{ID: d.ID, Name: d.Name, Status: d.Status, Metrics: cur, Limits: limitsOf(d)})
 	}
 	writeJSON(w, http.StatusOK, out)
+}
+
+func targetOf(d database.Database) monitoring.Target {
+	l := limitsOf(d)
+	return monitoring.Target{
+		Namespace: d.Namespace, Name: d.Name, Instances: d.Instances,
+		CPULimit: l[monitoring.CPU], MemoryLimit: l[monitoring.Memory], StorageSize: l[monitoring.Storage],
+	}
 }
 
 // limitsOf returns the totals that usage is measured against.

@@ -113,7 +113,11 @@ func (s *Service) Get(ctx context.Context, id string) (*Detail, error) {
 	if id != LocalID {
 		return nil, apperr.New(apperr.NotFound, "Cluster %q not found", id)
 	}
-	d := &Detail{Summary: Summary{ID: LocalID, Name: "in-cluster"}}
+	d := &Detail{
+		Summary: Summary{ID: LocalID, Name: "in-cluster"},
+		// Empty lists, not null, in the JSON response.
+		Nodes: []Node{}, StorageClasses: []StorageClass{}, Namespaces: []Namespace{},
+	}
 
 	if v, err := s.kube.Core.Discovery().ServerVersion(); err == nil {
 		d.KubernetesVersion = v.GitVersion

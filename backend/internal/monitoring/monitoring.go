@@ -44,6 +44,8 @@ type Target struct {
 	Namespace string
 	Name      string
 	Instances int
+	// Totals across instances (cores, bytes). Used by the demo provider to stay within limits.
+	CPULimit, MemoryLimit, StorageSize float64
 }
 
 // Series is the metrics response of one database.

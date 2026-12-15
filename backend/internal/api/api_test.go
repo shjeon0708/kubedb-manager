@@ -127,6 +127,12 @@ func TestDatabaseLifecycle(t *testing.T) {
 	if resp.StatusCode != 200 || body["name"] != "payments" {
 		t.Fatalf("get: %d %v", resp.StatusCode, body)
 	}
+	// Lists must be [] rather than null: the UI reads .length on them.
+	for _, k := range []string{"diagnoses", "instanceList", "conditions"} {
+		if _, ok := body[k].([]any); !ok {
+			t.Errorf("%s is %T, want a JSON array", k, body[k])
+		}
+	}
 	resp, body = do(t, ts, c, "GET", "/api/v1/databases/staging/payments/manifest", "")
 	if resp.StatusCode != 200 || !strings.Contains(body["yaml"].(string), "kind: Cluster") {
 		t.Fatalf("manifest: %d", resp.StatusCode)

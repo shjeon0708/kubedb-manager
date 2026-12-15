@@ -10,7 +10,7 @@ import (
 // Diagnose explains the current state: each finding says what is wrong, the likely
 // cause and what to check, so the operator does not start from a raw status string.
 func Diagnose(d Database, instances []Instance) []Diagnosis {
-	var out []Diagnosis
+	out := []Diagnosis{}
 	add := func(sev status.Status, code, title, detail, action string) {
 		out = append(out, Diagnosis{Severity: sev, Code: code, Title: title, Detail: detail, Action: action})
 	}
