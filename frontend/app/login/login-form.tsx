@@ -22,7 +22,7 @@ export function LoginForm() {
       await api.login(username, password);
       const next = new URLSearchParams(window.location.search).get("next");
       // Only follow same-site paths to avoid an open redirect.
-      window.location.href = next && next.startsWith("/") && !next.startsWith("//") ? next : "/overview";
+      window.location.href = next && /^\/(?![\/\\])/.test(next) ? next : "/overview";
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "Cannot reach the server");
       setPending(false);
