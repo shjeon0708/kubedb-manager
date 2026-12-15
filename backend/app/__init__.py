@@ -1,1 +1,0 @@
-# KubeDB Manager backend package

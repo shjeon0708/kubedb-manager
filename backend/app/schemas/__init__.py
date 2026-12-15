@@ -1,1 +1,0 @@
-# request and response schemas
