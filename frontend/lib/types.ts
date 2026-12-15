@@ -1,0 +1,232 @@
+// Types mirror the Go API (backend/internal/*). Keep them in sync with docs/api-specification.md.
+
+export type Status = "Healthy" | "Progressing" | "Warning" | "Degraded" | "Failed" | "Unknown";
+
+export interface Resources {
+  cpuRequest: string;
+  cpuLimit: string;
+  memoryRequest: string;
+  memoryLimit: string;
+}
+
+export interface StorageSpec {
+  size: string;
+  storageClass: string;
+}
+
+export interface BackupSettings {
+  enabled: boolean;
+  schedule?: string;
+  retentionDays?: number;
+  snapshotClass?: string;
+}
+
+export interface Connection {
+  readWriteService: string;
+  readOnlyService: string;
+  port: number;
+  database: string;
+  user: string;
+  secretName: string;
+}
+
+export interface Database {
+  id: string;
+  name: string;
+  namespace: string;
+  engine: string;
+  version: string;
+  image: string;
+  instances: number;
+  readyInstances: number;
+  status: Status;
+  phase: string;
+  phaseReason?: string;
+  currentPrimary?: string;
+  resources: Resources;
+  storage: StorageSpec;
+  connection: Connection;
+  backup?: BackupSettings;
+  managed: boolean;
+  createdAt: string;
+}
+
+export interface Instance {
+  name: string;
+  role: "primary" | "replica";
+  status: Status;
+  phase: string;
+  ready: boolean;
+  restarts: number;
+  lastTermination?: string;
+  node?: string;
+  podIP?: string;
+  pvc?: string;
+  pvcPhase?: string;
+  storageSize?: string;
+  createdAt: string;
+}
+
+export interface Diagnosis {
+  severity: Status;
+  code: string;
+  title: string;
+  detail: string;
+  action: string;
+}
+
+export interface Condition {
+  type: string;
+  status: string;
+  reason?: string;
+  message?: string;
+  lastTransitionTime: string;
+}
+
+export interface DatabaseDetail extends Database {
+  instanceList: Instance[];
+  diagnoses: Diagnosis[];
+  conditions: Condition[];
+}
+
+export interface CreateDatabaseRequest {
+  name: string;
+  namespace: string;
+  version: number;
+  instances: number;
+  resources: Resources;
+  storage: StorageSpec;
+  database: string;
+  owner: string;
+  backup: BackupSettings;
+}
+
+export interface KubeEvent {
+  id: string;
+  time: string;
+  type: "Normal" | "Warning";
+  severity: Status;
+  category: string;
+  reason: string;
+  message: string;
+  count: number;
+  namespace: string;
+  object: string;
+  database?: string;
+  cause?: string;
+  action?: string;
+}
+
+export interface Operator {
+  name: string;
+  installed: boolean;
+  version?: string;
+  namespace?: string;
+  ready: boolean;
+  status: Status;
+  message?: string;
+}
+
+export interface ClusterSummary {
+  id: string;
+  name: string;
+  status: Status;
+  kubernetesVersion: string;
+  nodeCount: number;
+  readyNodes: number;
+  operator: Operator;
+}
+
+export interface Node {
+  name: string;
+  status: Status;
+  roles: string[];
+  kubeletVersion: string;
+  cpuCapacity: string;
+  memoryCapacity: string;
+  cpuAllocatable: string;
+  memoryAllocatable: string;
+  pods: number;
+  conditions: string[];
+  createdAt: string;
+}
+
+export interface StorageClass {
+  name: string;
+  provisioner: string;
+  default: boolean;
+  allowVolumeExpansion: boolean;
+  reclaimPolicy: string;
+  volumeBindingMode: string;
+}
+
+export interface NamespaceInfo {
+  name: string;
+  exists: boolean;
+  pods: number;
+  podsReady: number;
+  pvcs: number;
+  pvcsBound: number;
+}
+
+export interface ClusterDetail extends ClusterSummary {
+  nodes: Node[];
+  storageClasses: StorageClass[];
+  namespaces: NamespaceInfo[];
+}
+
+export type MetricKey =
+  | "cpu"
+  | "memory"
+  | "storage"
+  | "connections"
+  | "tps"
+  | "cacheHitRatio"
+  | "replicationLag"
+  | "walRate";
+
+export interface Point {
+  t: number;
+  v: number;
+}
+
+export interface MetricSeries {
+  start: string;
+  end: string;
+  stepSeconds: number;
+  series: Record<MetricKey, Point[]>;
+  current: Record<MetricKey, number>;
+  source: string;
+}
+
+export interface Overview {
+  counts: { clusters: number; databases: number; healthy: number; attention: number; instances: number };
+  byStatus: Partial<Record<Status, number>>;
+  cluster?: ClusterSummary;
+  needsAttention: { database: Database; diagnosis: Diagnosis }[];
+  recentDatabases: Database[];
+  recentEvents: KubeEvent[];
+  usage: {
+    id: string;
+    name: string;
+    status: Status;
+    metrics: Record<MetricKey, number>;
+    limits: Partial<Record<MetricKey, number>>;
+  }[];
+  monitoring: string;
+}
+
+export interface SystemInfo {
+  version: string;
+  demo: boolean;
+  monitoring: string;
+  engines: string[];
+  postgresVersions: number[];
+  backupSchedules: Record<string, string>;
+  replicationLagSec: { warning: number; degraded: number };
+}
+
+export interface User {
+  name: string;
+  role: string;
+}
