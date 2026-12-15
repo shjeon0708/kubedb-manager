@@ -1,0 +1,24 @@
+KubeDB Manager {{ .Chart.AppVersion }} is installed in namespace {{ .Release.Namespace }}.
+
+Managed namespaces: {{ join ", " .Values.managedNamespaces }}
+{{- if .Values.demo }}
+DEMO MODE: the console shows sample data, not this cluster. Sign in with admin / demo.
+{{- end }}
+
+1. Open the console
+{{- if .Values.ingress.enabled }}
+   https://{{ .Values.ingress.host }}
+{{- else }}
+   kubectl -n {{ .Release.Namespace }} port-forward svc/{{ include "kdm.fullname" . }}-web 8080:{{ .Values.web.service.port }}
+   then browse to http://localhost:8080
+{{- if .Values.secureCookie }}
+   (Port-forward is plain HTTP: install with --set secureCookie=false to sign in this way.)
+{{- end }}
+{{- end }}
+
+2. Sign in as {{ .Values.auth.adminUsername }}
+{{- if not .Values.auth.existingSecret }}
+   kubectl -n {{ .Release.Namespace }} get secret {{ include "kdm.authSecret" . }} -o jsonpath='{.data.admin-password}' | base64 -d; echo
+{{- end }}
+
+3. CloudNativePG must be installed (namespace {{ .Values.operator.namespace }}). The Clusters page reports its state.

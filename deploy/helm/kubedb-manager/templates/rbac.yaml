@@ -1,0 +1,111 @@
+{{- $fullname := include "kdm.fullname" . -}}
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: {{ $fullname }}-api
+  labels: {{- include "kdm.labels" . | nindent 4 }}
+automountServiceAccountToken: true
+---
+# Cluster-scoped reads only: nodes, storage classes and namespaces for the Clusters page.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: {{ $fullname }}-cluster-reader
+  labels: {{- include "kdm.labels" . | nindent 4 }}
+rules:
+  - apiGroups: [""]
+    resources: ["nodes"]
+    verbs: ["get", "list"]
+  - apiGroups: [""]
+    resources: ["namespaces"]
+    resourceNames: {{ toJson .Values.managedNamespaces }}
+    verbs: ["get"]
+  - apiGroups: ["storage.k8s.io"]
+    resources: ["storageclasses"]
+    verbs: ["get", "list"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: {{ $fullname }}-cluster-reader
+  labels: {{- include "kdm.labels" . | nindent 4 }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: {{ $fullname }}-cluster-reader
+subjects:
+  - kind: ServiceAccount
+    name: {{ $fullname }}-api
+    namespace: {{ .Release.Namespace }}
+{{- range .Values.managedNamespaces }}
+---
+{{- if $.Values.createNamespaces }}
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: {{ . }}
+  labels: {{- include "kdm.labels" $ | nindent 4 }}
+  annotations:
+    helm.sh/resource-policy: keep
+---
+{{- end }}
+# Database management, limited to this namespace.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: {{ $fullname }}-manager
+  namespace: {{ . }}
+  labels: {{- include "kdm.labels" $ | nindent 4 }}
+rules:
+  - apiGroups: ["postgresql.cnpg.io"]
+    resources: ["clusters", "backups", "scheduledbackups"]
+    verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
+  - apiGroups: [""]
+    resources: ["secrets"]
+    verbs: ["get", "create", "patch", "delete"]
+  - apiGroups: [""]
+    resources: ["pods", "persistentvolumeclaims", "events"]
+    verbs: ["get", "list", "watch"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: {{ $fullname }}-manager
+  namespace: {{ . }}
+  labels: {{- include "kdm.labels" $ | nindent 4 }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: {{ $fullname }}-manager
+subjects:
+  - kind: ServiceAccount
+    name: {{ $fullname }}-api
+    namespace: {{ $.Release.Namespace }}
+{{- end }}
+---
+# Read the operator Deployment to report its health.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: {{ $fullname }}-operator-reader
+  namespace: {{ .Values.operator.namespace }}
+  labels: {{- include "kdm.labels" . | nindent 4 }}
+rules:
+  - apiGroups: ["apps"]
+    resources: ["deployments"]
+    verbs: ["get", "list"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: {{ $fullname }}-operator-reader
+  namespace: {{ .Values.operator.namespace }}
+  labels: {{- include "kdm.labels" . | nindent 4 }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: {{ $fullname }}-operator-reader
+subjects:
+  - kind: ServiceAccount
+    name: {{ $fullname }}-api
+    namespace: {{ .Release.Namespace }}
