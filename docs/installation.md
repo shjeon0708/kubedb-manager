@@ -1,0 +1,79 @@
+# 설치 가이드
+
+## 1. 사전 요구 사항
+
+- Kubernetes 1.28 이상, 기본 StorageClass
+- [CloudNativePG](https://cloudnative-pg.io/) Operator
+- Helm 3
+- (선택) Prometheus + CNPG PodMonitor — 지표 화면용
+- (선택) CSI VolumeSnapshotClass — 스냅샷 백업용
+
+CloudNativePG 설치 (버전은 최신 릴리스를 확인):
+
+```bash
+kubectl apply --server-side -f https://raw.githubusercontent.com/cloudnative-pg/cloudnative-pg/release-1.25/releases/cnpg-1.25.1.yaml
+kubectl -n cnpg-system rollout status deploy/cnpg-controller-manager
+```
+
+## 2. KubeDB Manager 설치
+
+```bash
+helm install kubedb-manager deploy/helm/kubedb-manager \
+  --namespace kubedb-manager --create-namespace \
+  --set 'managedNamespaces={databases}'
+```
+
+차트 저장소를 GitHub Pages로 공개한 뒤에는 다음처럼 설치한다(주소는 공개 후 확정).
+
+```bash
+helm repo add kubedb-manager https://shjeon0708.github.io/kubedb-manager
+helm install kubedb-manager kubedb-manager/kubedb-manager -n kubedb-manager --create-namespace
+```
+
+## 3. 접속
+
+```bash
+kubectl -n kubedb-manager get secret kubedb-manager-auth -o jsonpath='{.data.admin-password}' | base64 -d; echo
+kubectl -n kubedb-manager port-forward svc/kubedb-manager-web 8080:80
+```
+
+포트포워드는 HTTP이므로 쿠키가 전송되도록 `--set secureCookie=false`로 설치해야 로그인할 수 있다. 운영에서는 TLS Ingress를 쓴다(`deploy/examples/values-production.yaml`).
+
+## 4. 주요 값
+
+| 값 | 기본값 | 설명 |
+|---|---|---|
+| `managedNamespaces` | `[databases]` | DB를 만들 수 있는 네임스페이스. 각각에 Role 생성 |
+| `createNamespaces` | `true` | 네임스페이스가 없으면 생성 |
+| `operator.namespace` | `cnpg-system` | Operator 상태 확인 위치 |
+| `auth.existingSecret` | `""` | `admin-password-hash`, `jwt-secret` 키를 가진 Secret |
+| `monitoring.prometheusURL` | `""` | 비우면 지표 비활성 |
+| `ingress.*` | 비활성 | 호스트, TLS Secret |
+| `secureCookie` | `true` | HTTP 테스트 때만 false |
+| `demo` | `false` | 샘플 데이터 모드 |
+
+## 5. 로컬에서 체험 (클러스터 없이)
+
+```bash
+make dev-api   # 터미널 1: 데모 모드 API (:8080)
+make dev-web   # 터미널 2: 웹 (:3000)
+```
+
+http://localhost:3000 에서 `admin` / `demo`로 로그인한다.
+
+## 6. kind로 전체 흐름 시험
+
+```bash
+make kind-up        # kind 클러스터 + CloudNativePG
+make kind-install   # 이미지 빌드 → kind 로드 → Helm 설치
+```
+
+## 문제 해결
+
+| 증상 | 확인 |
+|---|---|
+| Clusters 화면에 Operator "not installed" | `kubectl get crd clusters.postgresql.cnpg.io` |
+| DB 생성 시 403 | 네임스페이스가 `managedNamespaces`에 있는지, RoleBinding이 생성됐는지 |
+| 인스턴스 Progressing에서 멈춤 | Instances 탭의 PVC 상태(Pending이면 StorageClass), Events 탭 |
+| 로그인 후 바로 로그인 화면으로 돌아감 | HTTP 접속인데 `secureCookie=true` |
+| 지표 "not configured" | `monitoring.prometheusURL`, CNPG `spec.monitoring.enablePodMonitor` |

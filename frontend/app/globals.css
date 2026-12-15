@@ -1,0 +1,91 @@
+@import "tailwindcss";
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+/*
+ * Design tokens. Dark is the default theme; light is a selected theme with its own
+ * values, not an automatic inversion. Status colors are fixed across themes and are
+ * always paired with an icon and a label.
+ */
+:root {
+  --bg: #f8f9fa;
+  --surface: #ffffff;
+  --surface-2: #f3f4f6;
+  --border: #e4e6ea;
+  --border-strong: #d1d5db;
+  --text: #171717;
+  --text-muted: #5f6368;
+  --text-subtle: #8a8f98;
+  --brand: #0e9f6e;
+  --brand-hover: #0b8a5f;
+  --brand-fg: #ffffff;
+  --series-1: #257de0;
+  --grid: #eceef1;
+}
+
+.dark {
+  --bg: #121212;
+  --surface: #1a1a1a;
+  --surface-2: #222222;
+  --border: #2b2b2b;
+  --border-strong: #3a3a3a;
+  --text: #ededed;
+  --text-muted: #a1a1a1;
+  --text-subtle: #707070;
+  --brand: #3ecf8e;
+  --brand-hover: #34b87d;
+  --brand-fg: #0b1f16;
+  --series-1: #338ced;
+  --grid: #262626;
+}
+
+@theme inline {
+  --color-bg: var(--bg);
+  --color-surface: var(--surface);
+  --color-surface-2: var(--surface-2);
+  --color-border: var(--border);
+  --color-border-strong: var(--border-strong);
+  --color-fg: var(--text);
+  --color-muted: var(--text-muted);
+  --color-subtle: var(--text-subtle);
+  --color-brand: var(--brand);
+  --color-brand-hover: var(--brand-hover);
+  --color-brand-fg: var(--brand-fg);
+  --color-series-1: var(--series-1);
+
+  /* Status palette (fixed). */
+  --color-st-healthy: #0aac23;
+  --color-st-progressing: #338ced;
+  --color-st-warning: #fbb315;
+  --color-st-degraded: #f18a59;
+  --color-st-failed: #dc3c3d;
+  --color-st-unknown: #8a8f98;
+
+  --font-sans: var(--font-geist-sans), ui-sans-serif, system-ui, sans-serif;
+  --font-mono: var(--font-geist-mono), ui-monospace, monospace;
+}
+
+html,
+body {
+  background: var(--bg);
+  color: var(--text);
+}
+
+body {
+  font-family: var(--font-sans);
+  font-feature-settings: "cv11", "ss01";
+  -webkit-font-smoothing: antialiased;
+}
+
+::selection {
+  background: color-mix(in srgb, var(--brand) 35%, transparent);
+}
+
+@layer base {
+  /* In the base layer so border-color utilities (e.g. border-brand) still win. */
+  *,
+  ::before,
+  ::after {
+    border-color: var(--border);
+  }
+}

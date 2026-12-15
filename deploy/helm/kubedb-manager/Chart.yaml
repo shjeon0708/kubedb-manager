@@ -1,0 +1,9 @@
+apiVersion: v2
+name: kubedb-manager
+description: Web console to create, monitor and operate PostgreSQL clusters on Kubernetes with CloudNativePG.
+type: application
+version: 0.1.0
+appVersion: "0.1.0"
+keywords: [postgresql, cloudnative-pg, database, operator, dbaas]
+home: https://github.com/shjeon0708/kubedb-manager
+sources: [https://github.com/shjeon0708/kubedb-manager]

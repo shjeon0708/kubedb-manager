@@ -1,0 +1,61 @@
+# -- Namespaces KubeDB Manager may create and manage databases in.
+# The API gets RBAC permissions in these namespaces only.
+managedNamespaces:
+  - databases
+# -- Create the managed namespaces if they do not exist.
+createNamespaces: true
+
+# -- Namespace where CloudNativePG runs (read-only access, to report operator health).
+operator:
+  namespace: cnpg-system
+
+auth:
+  adminUsername: admin
+  # -- Use an existing Secret with keys `admin-password-hash` (bcrypt) and `jwt-secret` (>= 32 bytes).
+  # When empty, the chart generates a password (shown by `helm status`) and keeps it across upgrades.
+  existingSecret: ""
+  sessionTTLMinutes: 60
+
+monitoring:
+  # -- Prometheus base URL, e.g. http://prometheus-operated.monitoring:9090. Empty disables metrics.
+  prometheusURL: ""
+
+# -- Run with in-memory sample data instead of the cluster (for trying the UI). Never in production.
+demo: false
+
+api:
+  image:
+    repository: ghcr.io/shjeon0708/kubedb-manager-api
+    tag: ""          # defaults to the chart appVersion
+    pullPolicy: IfNotPresent
+  resources:
+    requests: { cpu: 50m, memory: 64Mi }
+    limits: { memory: 256Mi }
+
+web:
+  image:
+    repository: ghcr.io/shjeon0708/kubedb-manager-web
+    tag: ""
+    pullPolicy: IfNotPresent
+  resources:
+    requests: { cpu: 50m, memory: 128Mi }
+    limits: { memory: 512Mi }
+  service:
+    type: ClusterIP
+    port: 80
+
+ingress:
+  enabled: false
+  className: ""
+  host: kubedb-manager.example.com
+  annotations: {}
+  # -- TLS secret name; when set the session cookie is only sent over HTTPS.
+  tlsSecret: ""
+
+# -- Mark the session cookie Secure. Keep true behind TLS; set false only for plain-HTTP port-forward testing.
+secureCookie: true
+
+imagePullSecrets: []
+nodeSelector: {}
+tolerations: []
+affinity: {}

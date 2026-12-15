@@ -1,0 +1,18 @@
+# Example values for a real cluster. Copy to values.local.yaml (git-ignored) and adjust.
+managedNamespaces:
+  - databases-prod
+  - databases-staging
+
+monitoring:
+  # kube-prometheus-stack default service
+  prometheusURL: http://prometheus-operated.monitoring.svc:9090
+
+ingress:
+  enabled: true
+  className: nginx
+  host: db.example.com
+  tlsSecret: kubedb-manager-tls
+
+auth:
+  # Pre-created Secret with admin-password-hash (bcrypt) and jwt-secret keys.
+  existingSecret: kubedb-manager-auth
