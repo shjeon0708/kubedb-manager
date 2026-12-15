@@ -290,6 +290,10 @@ func reconcile(ctx context.Context, c *kube.Clients, ns string, log *slog.Logger
 		size, _, _ := unstructured.NestedString(obj.Object, "spec", "storage", "size")
 		switch {
 		case phase == "":
+			// The fake API server does not stamp new objects; a real one does.
+			if obj.GetCreationTimestamp().Time.IsZero() {
+				obj.SetCreationTimestamp(metav1.NewTime(time.Now()))
+			}
 			setStatus(obj, "Setting up primary", 0, name+"-1", time.Now())
 			recordEvent(ctx, c, ns, "Cluster", name, corev1.EventTypeNormal, "CreatingCluster", "Creating cluster "+name, time.Now(), 1)
 		case ready < instances:

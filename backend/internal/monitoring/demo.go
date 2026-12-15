@@ -47,7 +47,9 @@ func demoValue(t Target, key string, ts time.Time) float64 {
 	day := 0.5 + 0.5*math.Sin(2*math.Pi*(x/86400+seed))
 	wob := 0.5 + 0.5*math.Sin(x/900+seed*10)
 	noise := math.Mod(math.Abs(math.Sin(x*12.9898+seed*78.233))*43758.5453, 1)
-	load := 0.55*day + 0.3*wob + 0.15*noise
+	load := 0.6*day + 0.33*wob + 0.07*noise
+	// Each database runs at its own typical utilization, kept below its limits.
+	util := 0.2 + 0.45*seed
 	scale := 1.0
 	switch t.Name {
 	case "production":
@@ -58,11 +60,22 @@ func demoValue(t Target, key string, ts time.Time) float64 {
 
 	switch key {
 	case CPU:
+		if t.CPULimit > 0 {
+			return round(t.CPULimit * util * (0.5 + 0.6*load))
+		}
 		return round(0.15*n + 1.4*scale*load)
 	case Memory:
+		if t.MemoryLimit > 0 {
+			// Memory is mostly shared_buffers and page cache: high and steady.
+			return round(t.MemoryLimit * (0.45 + 0.25*seed + 0.1*load))
+		}
 		return round((600 + 900*load*scale) * 1024 * 1024 * n)
 	case Storage:
-		return round((4 + 6*scale + seed*3 + math.Mod(x/86400, 30)/10) * 1024 * 1024 * 1024)
+		grow := math.Mod(x/86400, 30) / 30
+		if t.StorageSize > 0 {
+			return round(t.StorageSize * (0.1 + 0.5*seed + 0.05*grow))
+		}
+		return round((4 + 6*scale + seed*3 + grow) * 1024 * 1024 * 1024)
 	case Connections:
 		return math.Round(5 + 60*scale*load)
 	case TPS:
