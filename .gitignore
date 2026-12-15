@@ -1,19 +1,21 @@
-# Python
-__pycache__/
-*.pyc
-.venv/
-venv/
+# Go
+/backend/bin/
+*.test
+*.out
 
-# Secrets and local config
+# Node / Next.js (see frontend/.gitignore)
+node_modules/
+
+# Secrets and local config — never commit
 .env
 *.env
-kubernetes/backend/02-secret.yaml
 kubeconfig
 *.kubeconfig
+values.local.yaml
 
 # Backups and dumps
-*.db
 *.sql
+*.dump
 *.tgz
 
 # Editors / OS

@@ -1,0 +1,65 @@
+# KubeDB Manager — common tasks. Run `make help` for the list.
+VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
+REGISTRY ?= ghcr.io/shjeon0708
+API_IMAGE ?= $(REGISTRY)/kubedb-manager-api
+WEB_IMAGE ?= $(REGISTRY)/kubedb-manager-web
+CHART := deploy/helm/kubedb-manager
+# CloudNativePG release used for local clusters. Check https://cloudnative-pg.io/releases/ for newer ones.
+CNPG_BRANCH ?= release-1.25
+CNPG_VERSION ?= 1.25.1
+
+.PHONY: help
+help: ## Show this help
+	@grep -hE '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  \033[36m%-16s\033[0m %s\n", $$1, $$2}'
+
+## ---- development ----
+.PHONY: dev-api dev-web
+dev-api: ## Run the API in demo mode on :8080 (no cluster needed; login admin / demo)
+	cd backend && KDM_DEMO=true KDM_SECURE_COOKIE=false go run ./cmd/server
+
+dev-web: ## Run the web console on :3000 against the API on :8080
+	cd frontend && KDM_API_URL=http://localhost:8080 npm run dev
+
+## ---- quality ----
+.PHONY: test lint test-api test-web lint-api lint-web helm-lint
+test: test-api test-web ## Run all unit tests
+test-api:
+	cd backend && go test -race ./...
+test-web:
+	cd frontend && npm test
+
+lint: lint-api lint-web helm-lint ## Run all linters
+lint-api:
+	cd backend && go vet ./... && golangci-lint run ./...
+lint-web:
+	cd frontend && npm run lint && npm run typecheck
+helm-lint:
+	helm lint $(CHART)
+
+## ---- build ----
+.PHONY: build images
+build: ## Build the API binary and the web bundle
+	cd backend && CGO_ENABLED=0 go build -ldflags "-X main.version=$(VERSION)" -o bin/kubedb-manager-api ./cmd/server
+	cd frontend && npm run build
+
+images: ## Build both container images
+	docker build -t $(API_IMAGE):$(VERSION) --build-arg VERSION=$(VERSION) backend
+	docker build -t $(WEB_IMAGE):$(VERSION) frontend
+
+## ---- local cluster (kind) ----
+.PHONY: kind-up kind-load kind-install kind-down
+kind-up: ## Create a kind cluster with CloudNativePG installed
+	kind create cluster --name kubedb --config deploy/examples/kind.yaml
+	kubectl apply --server-side -f https://raw.githubusercontent.com/cloudnative-pg/cloudnative-pg/$(CNPG_BRANCH)/releases/cnpg-$(CNPG_VERSION).yaml
+	kubectl -n cnpg-system rollout status deploy/cnpg-controller-manager --timeout=180s
+
+kind-load: images ## Load locally built images into kind
+	kind load docker-image $(API_IMAGE):$(VERSION) $(WEB_IMAGE):$(VERSION) --name kubedb
+
+kind-install: kind-load ## Install the chart into kind with the local images
+	helm upgrade --install kubedb-manager $(CHART) -n kubedb-manager --create-namespace \
+	  --set api.image.tag=$(VERSION) --set web.image.tag=$(VERSION) \
+	  --set secureCookie=false --set 'managedNamespaces={databases}'
+
+kind-down: ## Delete the kind cluster
+	kind delete cluster --name kubedb
