@@ -16,6 +16,9 @@ const (
 // severity orders states from best to worst so aggregates can take the worst one.
 var severity = map[Status]int{Healthy: 0, Progressing: 1, Unknown: 2, Warning: 3, Degraded: 4, Failed: 5}
 
+// Level orders states from 0 (Healthy) to 5 (Failed), for alert conditions.
+func (s Status) Level() int { return severity[s] }
+
 // Worst returns the most severe of the given states (Healthy when none are given).
 func Worst(states ...Status) Status {
 	out := Healthy

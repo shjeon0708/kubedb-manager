@@ -239,3 +239,78 @@ export interface User {
   name: string;
   role: string;
 }
+
+export type AlertSeverity = "info" | "warning" | "critical";
+
+export interface AlertRule {
+  id: string;
+  name: string;
+  enabled: boolean;
+  metric: string;
+  operator: ">" | ">=" | "<" | "<=";
+  threshold: number;
+  forMinutes: number;
+  severity: AlertSeverity;
+  /** Empty means every database. */
+  databases: string[];
+  notify: boolean;
+  /** Empty means every enabled channel. */
+  channels: string[];
+  /** 0 sends one message only. */
+  repeatMinutes: number;
+  notifyResolved: boolean;
+}
+
+export interface AlertChannel {
+  id: string;
+  name: string;
+  type: string;
+  enabled: boolean;
+  /** Secrets arrive masked; sending the mask back keeps the stored value. */
+  config: Record<string, string>;
+  lastDelivery?: { time: string; error?: string };
+}
+
+export interface AlertMetric {
+  key: string;
+  label: string;
+  group: string;
+  unit: string;
+  description: string;
+  operator: AlertRule["operator"];
+  threshold: number;
+  forMinutes: number;
+  min: number;
+  max?: number;
+  options?: { value: number; label: string }[];
+  needsMetrics: boolean;
+}
+
+export interface AlertChannelType {
+  type: string;
+  label: string;
+  help: string;
+  fields: { key: string; label: string; placeholder?: string; hint?: string; required: boolean; secret: boolean }[];
+}
+
+export interface ActiveAlert {
+  ruleId: string;
+  name: string;
+  severity: AlertSeverity;
+  database: string;
+  summary: string;
+  value: number;
+  state: "pending" | "firing";
+  since: string;
+}
+
+export interface Alerts {
+  active: ActiveAlert[];
+  rules: AlertRule[];
+  channels: AlertChannel[];
+  history: { time: string; state: "firing" | "resolved"; name: string; severity: AlertSeverity; database: string; summary: string }[];
+  metrics: AlertMetric[];
+  channelTypes: AlertChannelType[];
+  lastCheck?: string;
+  problem?: string;
+}

@@ -23,6 +23,16 @@ const (
 	WALRate        = "walRate"        // bytes per second
 )
 
+// Values used only by alert rules, returned by Provider.Health next to the metrics above.
+const (
+	ConnectionRatio = "connectionRatio" // 0..1 of max_connections, busiest instance
+	LongTransaction = "longTransaction" // seconds
+	LockWaits       = "lockWaits"       // sessions
+	Uptime          = "uptime"          // seconds, most recently started instance
+	WALPending      = "walPending"      // WAL files not archived yet
+	XIDAge          = "xidAge"          // transactions
+)
+
 // AllMetrics is the order the API and UI present metrics in.
 var AllMetrics = []string{CPU, Memory, Storage, Connections, TPS, CacheHitRatio, ReplicationLag, WALRate}
 
@@ -62,6 +72,7 @@ type Series struct {
 type Provider interface {
 	Range(ctx context.Context, t Target, r Range) (*Series, error)
 	Current(ctx context.Context, t Target) (map[string]float64, error)
+	Health(ctx context.Context, t Target) (map[string]float64, error)
 	Name() string
 }
 
@@ -116,6 +127,11 @@ func (Disabled) Range(context.Context, Target, Range) (*Series, error) {
 }
 
 func (Disabled) Current(context.Context, Target) (map[string]float64, error) {
+	return nil, errDisabled
+}
+
+// Health is not available without Prometheus.
+func (Disabled) Health(context.Context, Target) (map[string]float64, error) {
 	return nil, errDisabled
 }
 

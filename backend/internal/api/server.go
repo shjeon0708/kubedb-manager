@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/shjeon0708/kubedb-manager/backend/internal/alerts"
 	"github.com/shjeon0708/kubedb-manager/backend/internal/apperr"
 	"github.com/shjeon0708/kubedb-manager/backend/internal/audit"
 	"github.com/shjeon0708/kubedb-manager/backend/internal/auth"
@@ -36,6 +37,7 @@ type Server struct {
 	clusters  *cluster.Service
 	events    *events.Service
 	metrics   Metrics
+	alerts    *alerts.Service
 	audit     audit.Logger
 	log       *slog.Logger
 	limiter   *loginLimiter
@@ -53,15 +55,22 @@ type Deps struct {
 	Metrics   Metrics
 	Audit     audit.Logger
 	Log       *slog.Logger
+	// AlertStore keeps alert rules and channels; nil keeps them in memory.
+	AlertStore alerts.Store
 }
 
 // New builds the server.
 func New(d Deps) *Server {
-	return &Server{
+	s := &Server{
 		cfg: d.Config, version: d.Version, auth: d.Auth, databases: d.Databases, clusters: d.Clusters,
 		events: d.Events, metrics: d.Metrics, audit: d.Audit, log: d.Log,
 		limiter: newLoginLimiter(5, time.Minute), now: time.Now,
 	}
+	if d.AlertStore == nil {
+		d.AlertStore = &alerts.MemoryStore{}
+	}
+	s.alerts = alerts.NewService(d.AlertStore, s.alertSamples, d.Log)
+	return s
 }
 
 // Handler returns the complete HTTP handler.
@@ -91,6 +100,7 @@ func (s *Server) Handler() http.Handler {
 	protected.HandleFunc("GET /api/v1/databases/{namespace}/{name}/metrics", s.databaseMetrics)
 	protected.HandleFunc("GET /api/v1/databases/{namespace}/{name}/events", s.databaseEvents)
 	protected.HandleFunc("GET /api/v1/events", s.listEvents)
+	s.alertRoutes(protected)
 	mux.Handle("/api/v1/", s.auth.Require(protected))
 
 	return recoverPanics(s.log, logRequests(s.log, securityHeaders(mux)))
