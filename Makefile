@@ -77,6 +77,10 @@ kind-install: kind-load ## Install the chart into kind with the local images
 	  --set api.image.tag=$(VERSION) --set web.image.tag=$(VERSION) \
 	  --set secureCookie=false --set 'managedNamespaces={databases}' \
 	  --wait --timeout 5m
+	# An uncommitted change keeps the same image tag, so restart the pods to pick up the new image.
+	kubectl --context $(KIND_CONTEXT) -n kubedb-manager rollout restart deploy/kubedb-manager-api deploy/kubedb-manager-web
+	kubectl --context $(KIND_CONTEXT) -n kubedb-manager rollout status deploy/kubedb-manager-api --timeout=180s
+	kubectl --context $(KIND_CONTEXT) -n kubedb-manager rollout status deploy/kubedb-manager-web --timeout=180s
 
 kind-down: ## Delete the kind cluster
 	kind delete cluster --name kubedb
