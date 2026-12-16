@@ -76,7 +76,7 @@ sudo sysctl fs.inotify.max_user_instances=512 fs.inotify.max_user_watches=524288
 make kind-up KIND_CONFIG=deploy/examples/kind-single.yaml
 ```
 
-`kubectl`과 `helm`은 현재 컨텍스트를 사용한다. 다른 클러스터를 쓰는 환경이면 `export KUBECONFIG=$(mktemp)`로 분리한 뒤 실행한다.
+`make kind-*`는 항상 `kind-kubedb` 컨텍스트에만 적용한다. 단, `kind create cluster`가 현재 컨텍스트를 `kind-kubedb`로 바꾸므로, 다른 클러스터를 함께 쓰는 환경이면 `export KUBECONFIG=$HOME/.kube/kind-kubedb.yaml`처럼 파일을 분리한 뒤 실행한다.
 
 ## 문제 해결
 
