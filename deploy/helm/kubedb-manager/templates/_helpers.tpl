@@ -20,6 +20,18 @@ app.kubernetes.io/component: {{ .component }}
 {{- default (printf "%s-auth" (include "kdm.fullname" .)) .Values.auth.existingSecret -}}
 {{- end -}}
 
+{{- define "kdm.bundledPrometheus" -}}
+{{- and .Values.monitoring.prometheus.enabled (not .Values.monitoring.prometheusURL) (not .Values.demo) -}}
+{{- end -}}
+
+{{- define "kdm.prometheusURL" -}}
+{{- if eq (include "kdm.bundledPrometheus" .) "true" -}}
+http://{{ include "kdm.fullname" . }}-prometheus:9090
+{{- else -}}
+{{ .Values.monitoring.prometheusURL }}
+{{- end -}}
+{{- end -}}
+
 {{- define "kdm.podSecurity" -}}
 runAsNonRoot: true
 seccompProfile:

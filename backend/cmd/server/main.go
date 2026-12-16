@@ -13,6 +13,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/shjeon0708/kubedb-manager/backend/internal/alerts"
 	"github.com/shjeon0708/kubedb-manager/backend/internal/api"
 	"github.com/shjeon0708/kubedb-manager/backend/internal/audit"
 	"github.com/shjeon0708/kubedb-manager/backend/internal/auth"
@@ -66,17 +67,27 @@ func run(log *slog.Logger) error {
 		}
 	}
 
+	var alertStore alerts.Store
+	if !cfg.Demo && cfg.AlertsSecret != "" && cfg.PodNamespace != "" {
+		alertStore = &alerts.SecretStore{Client: clients.Core, Namespace: cfg.PodNamespace, Name: cfg.AlertsSecret}
+	} else {
+		log.Warn("alert rules and channels are kept in memory and lost on restart")
+	}
+
 	srv := api.New(api.Deps{
-		Config:    cfg,
-		Version:   version,
-		Auth:      auth.New(cfg.AdminUsername, cfg.AdminPasswordHash, cfg.JWTSecret, cfg.SessionTTL),
-		Databases: database.NewService(clients, cfg.Namespaces, cfg.NamespaceAllowed, randomPassword, log),
-		Clusters:  cluster.NewService(clients, cfg.Namespaces, operatorNS),
-		Events:    events.NewService(clients, cfg.Namespaces, cfg.NamespaceAllowed),
-		Metrics:   metrics,
-		Audit:     audit.SlogLogger{L: log},
-		Log:       log,
+		Config:     cfg,
+		Version:    version,
+		Auth:       auth.New(cfg.AdminUsername, cfg.AdminPasswordHash, cfg.JWTSecret, cfg.SessionTTL),
+		Databases:  database.NewService(clients, cfg.Namespaces, cfg.NamespaceAllowed, randomPassword, log),
+		Clusters:   cluster.NewService(clients, cfg.Namespaces, operatorNS),
+		Events:     events.NewService(clients, cfg.Namespaces, cfg.NamespaceAllowed),
+		Metrics:    metrics,
+		Audit:      audit.SlogLogger{L: log},
+		Log:        log,
+		AlertStore: alertStore,
 	})
+
+	go srv.RunAlerts(ctx)
 
 	httpSrv := &http.Server{
 		Addr:              cfg.ListenAddr,
