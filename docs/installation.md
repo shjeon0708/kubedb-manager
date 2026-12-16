@@ -63,6 +63,8 @@ http://localhost:3000 에서 `admin` / `demo`로 로그인한다.
 
 ## 6. kind로 전체 흐름 시험
 
+필요한 프로그램 설치부터 접속까지 한 번에 하려면 `./quickstart.sh`를 쓴다. 아래는 같은 일을 단계별로 하는 방법이다.
+
 ```bash
 make kind-up        # kind 클러스터 + CloudNativePG
 make kind-install   # 이미지 빌드 → kind 로드 → Helm 설치
@@ -82,6 +84,10 @@ make kind-up KIND_CONFIG=deploy/examples/kind-single.yaml
 
 | 증상 | 확인 |
 |---|---|
+| `Docker에 접속할 수 없습니다` | Docker Desktop이 켜져 있는지 확인. Linux는 `sudo usermod -aG docker $USER` 후 다시 로그인 |
+| 브라우저에서 `localhost`가 안 열림 | `./quickstart.sh open`. 다른 서버에 설치했다면 안내된 `ssh -L` 명령을 내 PC에서 실행 |
+| kind에서 DB가 1개만 뜨고 `HTTP communication issue` | kind Pod 대역이 서버의 다른 쿠버네티스와 겹침. `deploy/examples/kind.yaml`의 `podSubnet`을 쓰지 않는 대역으로 변경 |
+| 스토리지 크기를 바꿀 수 없음 | StorageClass의 `allowVolumeExpansion`이 `true`여야 한다. kind 기본 스토리지는 지원하지 않는다 |
 | Clusters 화면에 Operator "not installed" | `kubectl get crd clusters.postgresql.cnpg.io` |
 | DB 생성 시 403 | 네임스페이스가 `managedNamespaces`에 있는지, RoleBinding이 생성됐는지 |
 | 인스턴스 Progressing에서 멈춤 | Instances 탭의 PVC 상태(Pending이면 StorageClass), Events 탭 |

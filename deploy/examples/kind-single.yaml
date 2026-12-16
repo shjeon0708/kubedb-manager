@@ -1,5 +1,10 @@
 # Single-node test cluster for hosts with low inotify limits. Primary and replica share the node.
 kind: Cluster
 apiVersion: kind.x-k8s.io/v1alpha4
+# Keep clear of 10.244.0.0/16 and 10.96.0.0/12, the defaults of most clusters. On a host that is itself a
+# Kubernetes node, reusing them lets the host's packet rules drop pod traffic between kind nodes.
+networking:
+  podSubnet: 10.200.0.0/16
+  serviceSubnet: 10.201.0.0/16
 nodes:
   - role: control-plane

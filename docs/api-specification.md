@@ -41,6 +41,7 @@
 | POST | `/databases` | ✓ | DB 생성 → 201 + `Location` |
 | POST | `/databases/preview` | ✓ | 생성 요청이 만들 Cluster YAML (생성하지 않음) |
 | GET | `/databases/{ns}/{name}` | ✓ | 상세: 인스턴스, 진단, 조건 |
+| PATCH | `/databases/{ns}/{name}` | ✓ | 변경할 값만 보낸다: `instances`, `resources`, `storageSize`(확장만), `parameters`(빈 문자열은 기본값으로 복귀) → 200. 동시에 바뀐 경우 409 |
 | DELETE | `/databases/{ns}/{name}` | ✓ | 본문 `{"confirm":"<name>"}` 필수 → 204 |
 | GET | `/databases/{ns}/{name}/manifest` | ✓ | Cluster 리소스 YAML (`managedFields` 제거) |
 | GET | `/databases/{ns}/{name}/metrics?range=1h` | ✓ | `range`=15m/1h/6h/24h/7d 또는 `start`,`end`(RFC 3339, 최대 31일) |

@@ -71,24 +71,26 @@ type Connection struct {
 
 // Database is the summary shown in lists and at the top of the detail page.
 type Database struct {
-	ID             string          `json:"id"` // "<namespace>/<name>"
-	Name           string          `json:"name"`
-	Namespace      string          `json:"namespace"`
-	Engine         string          `json:"engine"`
-	Version        string          `json:"version"`
-	Image          string          `json:"image"`
-	Instances      int             `json:"instances"`
-	ReadyInstances int             `json:"readyInstances"`
-	Status         status.Status   `json:"status"`
-	Phase          string          `json:"phase"`
-	PhaseReason    string          `json:"phaseReason,omitempty"`
-	CurrentPrimary string          `json:"currentPrimary,omitempty"`
-	Resources      Resources       `json:"resources"`
-	Storage        Storage         `json:"storage"`
-	Connection     Connection      `json:"connection"`
-	Backup         *BackupSettings `json:"backup,omitempty"`
-	Managed        bool            `json:"managed"`
-	CreatedAt      time.Time       `json:"createdAt"`
+	ID             string        `json:"id"` // "<namespace>/<name>"
+	Name           string        `json:"name"`
+	Namespace      string        `json:"namespace"`
+	Engine         string        `json:"engine"`
+	Version        string        `json:"version"`
+	Image          string        `json:"image"`
+	Instances      int           `json:"instances"`
+	ReadyInstances int           `json:"readyInstances"`
+	Status         status.Status `json:"status"`
+	Phase          string        `json:"phase"`
+	PhaseReason    string        `json:"phaseReason,omitempty"`
+	CurrentPrimary string        `json:"currentPrimary,omitempty"`
+	Resources      Resources     `json:"resources"`
+	Storage        Storage       `json:"storage"`
+	// Parameters are the PostgreSQL settings changed from their defaults.
+	Parameters map[string]string `json:"parameters"`
+	Connection Connection        `json:"connection"`
+	Backup     *BackupSettings   `json:"backup,omitempty"`
+	Managed    bool              `json:"managed"`
+	CreatedAt  time.Time         `json:"createdAt"`
 }
 
 // Instance is one PostgreSQL pod with its volume.
