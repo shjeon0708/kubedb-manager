@@ -9,6 +9,7 @@ import type {
   Overview,
   StorageClass,
   SystemInfo,
+  UpdateDatabaseRequest,
   User,
 } from "./types";
 
@@ -74,6 +75,7 @@ export const api = {
   database: (ns: string, name: string) => request<DatabaseDetail>("GET", dbPath(ns, name)),
   createDatabase: (req: CreateDatabaseRequest) => request<Database>("POST", "/databases", req),
   previewDatabase: (req: CreateDatabaseRequest) => request<{ yaml: string }>("POST", "/databases/preview", req),
+  updateDatabase: (ns: string, name: string, req: UpdateDatabaseRequest) => request<Database>("PATCH", dbPath(ns, name), req),
   deleteDatabase: (ns: string, name: string, confirm: string) =>
     request<void>("DELETE", dbPath(ns, name), { confirm }),
   manifest: (ns: string, name: string) => request<{ yaml: string }>("GET", `${dbPath(ns, name)}/manifest`),

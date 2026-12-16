@@ -7,6 +7,7 @@ import { useRouter } from "next/navigation";
 import { useState, useSyncExternalStore } from "react";
 import { toast } from "sonner";
 import { CodeBlock, CopyValue } from "@/components/copy";
+import { EditDialog } from "@/components/database/edit-dialog";
 import { EventsList } from "@/components/database/events-list";
 import { MetricsGrid } from "@/components/database/metrics-grid";
 import { EmptyState, ErrorState, KeyValue, PageHeader } from "@/components/page";
@@ -64,7 +65,7 @@ export function DatabaseDetailView({ namespace, name }: { namespace: string; nam
             <span title={formatDateTime(db.createdAt)}>Created {timeAgo(db.createdAt)}</span>
           </span>
         }
-        actions={db.managed ? <DeleteDialog db={db} /> : <span className="flex items-center gap-1.5 text-xs text-muted"><Lock className="size-3.5" /> Created outside KubeDB Manager · read-only</span>}
+        actions={db.managed ? <div className="flex gap-2"><EditDialog db={db} /><DeleteDialog db={db} /></div> : <span className="flex items-center gap-1.5 text-xs text-muted"><Lock className="size-3.5" /> Created outside KubeDB Manager · read-only</span>}
       />
 
       <Tabs value={tab} onValueChange={changeTab}>
@@ -262,7 +263,14 @@ function ConfigurationTab({ db }: { db: DatabaseDetail }) {
           </Table>
         )}
       </Card>
-      <p className="text-xs text-muted xl:col-span-2">Editing PostgreSQL parameters and scaling from this page are planned for the next milestone; today, edit the resource shown in the YAML tab.</p>
+      <Card className="xl:col-span-2">
+        <CardHeader title="PostgreSQL settings" description="Settings changed from their defaults. Use Edit & scale to change them." />
+        <CardBody>
+          {Object.keys(db.parameters).length === 0
+            ? <p className="text-sm text-muted">All settings are at their defaults.</p>
+            : <KeyValue items={Object.entries(db.parameters).map(([label, value]) => ({ label, value }))} />}
+        </CardBody>
+      </Card>
     </div>
   );
 }
