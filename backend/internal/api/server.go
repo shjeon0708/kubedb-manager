@@ -418,7 +418,7 @@ func (s *Server) overview(w http.ResponseWriter, r *http.Request) {
 		out.NeedsAttention = append(out.NeedsAttention, attention{Database: d, Diagnosis: dg})
 	}
 
-	recent := append([]database.Database(nil), dbs...)
+	recent := append([]database.Database{}, dbs...) // never nil: the UI needs [] rather than null
 	sort.Slice(recent, func(i, j int) bool { return recent[i].CreatedAt.After(recent[j].CreatedAt) })
 	out.RecentDatabases = recent[:min(5, len(recent))]
 
