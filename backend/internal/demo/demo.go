@@ -281,13 +281,16 @@ func reconcile(ctx context.Context, c *kube.Clients, ns string, log *slog.Logger
 		obj := &list.Items[i]
 		live[obj.GetName()] = true
 		phase, _, _ := unstructured.NestedString(obj.Object, "status", "phase")
-		if phase == "Cluster in healthy state" {
-			continue
-		}
 		instances, _, _ := unstructured.NestedInt64(obj.Object, "spec", "instances")
 		ready, _, _ := unstructured.NestedInt64(obj.Object, "status", "readyInstances")
 		name := obj.GetName()
 		size, _, _ := unstructured.NestedString(obj.Object, "spec", "storage", "size")
+		if phase == "Cluster in healthy state" {
+			if !scale(ctx, c, ns, name, size, int(instances)) {
+				continue
+			}
+			ready = instances
+		}
 		switch {
 		case phase == "":
 			// The fake API server does not stamp new objects; a real one does.
@@ -328,4 +331,23 @@ func reconcile(ctx context.Context, c *kube.Clients, ns string, log *slog.Logger
 			}
 		}
 	}
+}
+
+// scale adds or removes one instance of a healthy database so that it approaches the requested
+// count, and reports whether the count has just been reached.
+func scale(ctx context.Context, c *kube.Clients, ns, name, size string, want int) bool {
+	pods, err := c.Core.CoreV1().Pods(ns).List(ctx, metav1.ListOptions{LabelSelector: kube.LabelCNPGCluster + "=" + name})
+	if err != nil || len(pods.Items) == want {
+		return false
+	}
+	n := len(pods.Items)
+	if n < want {
+		n++
+		createInstance(ctx, c, ns, name, n, size, true, false, time.Now())
+		return n == want
+	}
+	last := fmt.Sprintf("%s-%d", name, n)
+	_ = c.Core.CoreV1().Pods(ns).Delete(ctx, last, metav1.DeleteOptions{})
+	_ = c.Core.CoreV1().PersistentVolumeClaims(ns).Delete(ctx, last, metav1.DeleteOptions{})
+	return n-1 == want
 }

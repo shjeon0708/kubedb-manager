@@ -45,6 +45,7 @@ export interface Database {
   currentPrimary?: string;
   resources: Resources;
   storage: StorageSpec;
+  parameters: Record<string, string>;
   connection: Connection;
   backup?: BackupSettings;
   managed: boolean;
@@ -99,6 +100,14 @@ export interface CreateDatabaseRequest {
   database: string;
   owner: string;
   backup: BackupSettings;
+}
+
+/** Absent fields keep their value; an empty parameter returns to its default. */
+export interface UpdateDatabaseRequest {
+  instances?: number;
+  resources?: Resources;
+  storageSize?: string;
+  parameters?: Record<string, string>;
 }
 
 export interface KubeEvent {

@@ -85,6 +85,7 @@ func (s *Server) Handler() http.Handler {
 	protected.HandleFunc("POST /api/v1/databases", s.createDatabase)
 	protected.HandleFunc("POST /api/v1/databases/preview", s.previewDatabase)
 	protected.HandleFunc("GET /api/v1/databases/{namespace}/{name}", s.getDatabase)
+	protected.HandleFunc("PATCH /api/v1/databases/{namespace}/{name}", s.updateDatabase)
 	protected.HandleFunc("DELETE /api/v1/databases/{namespace}/{name}", s.deleteDatabase)
 	protected.HandleFunc("GET /api/v1/databases/{namespace}/{name}/manifest", s.manifest)
 	protected.HandleFunc("GET /api/v1/databases/{namespace}/{name}/metrics", s.databaseMetrics)
@@ -268,6 +269,22 @@ func (s *Server) previewDatabase(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]string{"yaml": string(y)})
+}
+
+func (s *Server) updateDatabase(w http.ResponseWriter, r *http.Request) {
+	ns, name := r.PathValue("namespace"), r.PathValue("name")
+	var req database.UpdateRequest
+	if err := decode(r, &req); err != nil {
+		s.writeError(w, r, err)
+		return
+	}
+	d, err := s.databases.Update(r.Context(), ns, name, req)
+	s.record(r, "database.update", ns+"/"+name, err)
+	if err != nil {
+		s.writeError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, d)
 }
 
 type deleteRequest struct {
