@@ -9,6 +9,8 @@ CNPG_BRANCH ?= release-1.25
 CNPG_VERSION ?= 1.25.1
 # Use deploy/examples/kind-single.yaml on hosts where the inotify limits cannot be raised.
 KIND_CONFIG ?= deploy/examples/kind.yaml
+# Always target the kind cluster, never whatever context happens to be current (it may be a real cluster).
+KIND_CONTEXT := kind-kubedb
 
 .PHONY: help
 help: ## Show this help
@@ -64,14 +66,14 @@ kind-check:
 
 kind-up: kind-check ## Create a kind cluster with CloudNativePG installed
 	kind create cluster --name kubedb --config $(KIND_CONFIG)
-	kubectl apply --server-side -f https://raw.githubusercontent.com/cloudnative-pg/cloudnative-pg/$(CNPG_BRANCH)/releases/cnpg-$(CNPG_VERSION).yaml
-	kubectl -n cnpg-system rollout status deploy/cnpg-controller-manager --timeout=180s
+	kubectl --context $(KIND_CONTEXT) apply --server-side -f https://raw.githubusercontent.com/cloudnative-pg/cloudnative-pg/$(CNPG_BRANCH)/releases/cnpg-$(CNPG_VERSION).yaml
+	kubectl --context $(KIND_CONTEXT) -n cnpg-system rollout status deploy/cnpg-controller-manager --timeout=180s
 
 kind-load: images ## Load locally built images into kind
 	kind load docker-image $(API_IMAGE):$(VERSION) $(WEB_IMAGE):$(VERSION) --name kubedb
 
 kind-install: kind-load ## Install the chart into kind with the local images
-	helm upgrade --install kubedb-manager $(CHART) -n kubedb-manager --create-namespace \
+	helm --kube-context $(KIND_CONTEXT) upgrade --install kubedb-manager $(CHART) -n kubedb-manager --create-namespace \
 	  --set api.image.tag=$(VERSION) --set web.image.tag=$(VERSION) \
 	  --set secureCookie=false --set 'managedNamespaces={databases}' \
 	  --wait --timeout 5m
