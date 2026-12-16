@@ -142,6 +142,7 @@ func Summarize(obj *unstructured.Unstructured, now time.Time) Database {
 			Size:         str(obj.Object, "spec", "storage", "size"),
 			StorageClass: str(obj.Object, "spec", "storage", "storageClass"),
 		},
+		Parameters: parameters(obj),
 		Connection: Connection{
 			ReadWriteService: fmt.Sprintf("%s-rw.%s.svc", name, ns),
 			ReadOnlyService:  fmt.Sprintf("%s-ro.%s.svc", name, ns),

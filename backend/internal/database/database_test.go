@@ -10,6 +10,7 @@ import (
 	"time"
 
 	corev1 "k8s.io/api/core/v1"
+	storagev1 "k8s.io/api/storage/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime"
@@ -312,5 +313,56 @@ func TestInstancesDuringProvisioning(t *testing.T) {
 		if n := len(Diagnose(Database{Instances: 2, Status: status.Progressing}, got)); n != tc.diagnoses {
 			t.Errorf("after %s: %d diagnoses, want %d", tc.age, n, tc.diagnoses)
 		}
+	}
+}
+
+func TestUpdate(t *testing.T) {
+	ctx := context.Background()
+	r := validRequest()
+	svc, core, dyn := newTestService(t, BuildCluster(&r))
+	yes, n, size := true, 5, "20Gi"
+	sc := &storagev1.StorageClass{ObjectMeta: metav1.ObjectMeta{Name: "fixed", Annotations: map[string]string{"storageclass.kubernetes.io/is-default-class": "true"}}}
+	if _, err := core.StorageV1().StorageClasses().Create(ctx, sc, metav1.CreateOptions{}); err != nil {
+		t.Fatal(err)
+	}
+
+	fieldError := func(req UpdateRequest, field string) {
+		t.Helper()
+		_, err := svc.Update(ctx, "db", "orders", req)
+		if e := apperr.As(err); err == nil || e.Fields[field] == "" {
+			t.Fatalf("want field error on %s, got %v", field, err)
+		}
+	}
+	small, zero := "1Gi", 0
+	fieldError(UpdateRequest{StorageSize: &size}, "storageSize") // the class cannot expand
+	fieldError(UpdateRequest{StorageSize: &small}, "storageSize")
+	fieldError(UpdateRequest{Instances: &zero}, "instances")
+	fieldError(UpdateRequest{Parameters: map[string]string{"wal_level": "minimal"}}, "parameters.wal_level")
+	fieldError(UpdateRequest{Parameters: map[string]string{"work_mem": "lots"}}, "parameters.work_mem")
+	fieldError(UpdateRequest{Resources: &Resources{CPURequest: "2", CPULimit: "1", MemoryRequest: "1Gi", MemoryLimit: "1Gi"}}, "resources.cpuLimit")
+
+	sc.AllowVolumeExpansion = &yes
+	if _, err := core.StorageV1().StorageClasses().Update(ctx, sc, metav1.UpdateOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	d, err := svc.Update(ctx, "db", "orders", UpdateRequest{Instances: &n, StorageSize: &size, Parameters: map[string]string{"max_connections": "200"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if d.Instances != 5 || d.Storage.Size != "20Gi" || d.Parameters["max_connections"] != "200" || d.Resources.CPURequest != "500m" {
+		t.Fatalf("unexpected result: %+v", d)
+	}
+	d, err = svc.Update(ctx, "db", "orders", UpdateRequest{Parameters: map[string]string{"max_connections": ""}})
+	if err != nil || len(d.Parameters) != 0 {
+		t.Fatalf("parameter not reset: %v %+v", err, d)
+	}
+
+	obj, _ := dyn.Resource(kube.CNPGCluster).Namespace("db").Get(ctx, "orders", metav1.GetOptions{})
+	obj.SetLabels(nil)
+	if _, err := dyn.Resource(kube.CNPGCluster).Namespace("db").Update(ctx, obj, metav1.UpdateOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.Update(ctx, "db", "orders", UpdateRequest{Instances: &n}); apperr.As(err).Kind != apperr.Forbidden {
+		t.Fatalf("foreign database must be read-only, got %v", err)
 	}
 }
