@@ -68,6 +68,16 @@ make kind-up        # kind 클러스터 + CloudNativePG
 make kind-install   # 이미지 빌드 → kind 로드 → Helm 설치
 ```
 
+기본 설정은 노드 3개다. `fs.inotify.max_user_instances`가 512보다 작으면 kubelet이 `too many open files`로 종료되므로 `make kind-up`이 먼저 멈추고 안내한다. 한도를 올리거나 단일 노드로 실행한다.
+
+```bash
+sudo sysctl fs.inotify.max_user_instances=512 fs.inotify.max_user_watches=524288
+# 또는
+make kind-up KIND_CONFIG=deploy/examples/kind-single.yaml
+```
+
+`kubectl`과 `helm`은 현재 컨텍스트를 사용한다. 다른 클러스터를 쓰는 환경이면 `export KUBECONFIG=$(mktemp)`로 분리한 뒤 실행한다.
+
 ## 문제 해결
 
 | 증상 | 확인 |
