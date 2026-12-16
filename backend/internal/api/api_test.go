@@ -25,8 +25,13 @@ import (
 // newDemoServer runs the real handlers against the demo fake cluster.
 func newDemoServer(t *testing.T) *httptest.Server {
 	t.Helper()
+	return newServerFor(t, "production", "staging", "development")
+}
+
+func newServerFor(t *testing.T, namespaces ...string) *httptest.Server {
+	t.Helper()
 	hash, _ := bcrypt.GenerateFromPassword([]byte("pw"), bcrypt.MinCost)
-	cfg := &config.Config{Namespaces: []string{"production", "staging", "development"}, Demo: true}
+	cfg := &config.Config{Namespaces: namespaces, Demo: true}
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
 	clients := demo.NewClients(time.Now())
 	pw := func() (string, error) { return "x", nil }
@@ -175,5 +180,20 @@ func TestOverviewFlagsDemoIncidents(t *testing.T) {
 	}
 	if !ids["production/production"] || !ids["production/billing"] {
 		t.Fatalf("expected lagging and OOM databases to need attention, got %v", ids)
+	}
+}
+
+// A fresh install has no databases. The UI reads .length on these, so they must be [] rather than null.
+func TestOverviewWithoutDatabasesReturnsArrays(t *testing.T) {
+	ts := newServerFor(t, "empty")
+	c := login(t, ts)
+	resp, body := do(t, ts, c, "GET", "/api/v1/overview", "")
+	if resp.StatusCode != 200 {
+		t.Fatalf("overview: %d", resp.StatusCode)
+	}
+	for _, k := range []string{"needsAttention", "recentDatabases", "recentEvents", "usage"} {
+		if _, ok := body[k].([]any); !ok {
+			t.Errorf("%s is %T, want a JSON array", k, body[k])
+		}
 	}
 }
