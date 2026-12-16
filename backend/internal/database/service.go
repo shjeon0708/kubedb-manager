@@ -243,6 +243,14 @@ func (s *Service) cluster(ctx context.Context, ns, name string) (*unstructured.U
 	return obj, nil
 }
 
+// volumeBindGrace is how long a new volume may stay Pending before it counts as a failure.
+const volumeBindGrace = 2 * time.Minute
+
+// volumeStuck tells a claim that stays Pending from the few seconds every new instance needs to bind.
+func (s *Service) volumeStuck(pvc corev1.PersistentVolumeClaim) bool {
+	return pvc.Status.Phase == corev1.ClaimPending && s.now().Sub(pvc.CreationTimestamp.Time) > volumeBindGrace
+}
+
 func (s *Service) instances(ctx context.Context, ns, name, primary string) ([]Instance, error) {
 	sel := metav1.ListOptions{LabelSelector: kube.LabelCNPGCluster + "=" + name}
 	pods, err := s.kube.Core.CoreV1().Pods(ns).List(ctx, sel)
@@ -261,8 +269,12 @@ func (s *Service) instances(ctx context.Context, ns, name, primary string) ([]In
 	out := []Instance{}
 	seen := map[string]bool{}
 	for _, p := range pods.Items {
-		// CloudNativePG also labels its initdb/join job pods; keep the instance pods only.
+		// CloudNativePG also labels its initdb/join job pods and poolers; keep the instance pods only.
 		if _, ok := p.Labels["cnpg.io/podRole"]; ok && p.Labels["cnpg.io/podRole"] != "instance" {
+			continue
+		}
+		// Job pods do not carry podRole in every release, so check the owner as well.
+		if owner := metav1.GetControllerOf(&p); owner != nil && owner.Kind == "Job" {
 			continue
 		}
 		in := instanceFromPod(p, primary)
@@ -271,6 +283,9 @@ func (s *Service) instances(ctx context.Context, ns, name, primary string) ([]In
 			in.PVC, in.PVCPhase = pvc.Name, string(pvc.Status.Phase)
 			if q, ok := pvc.Spec.Resources.Requests[corev1.ResourceStorage]; ok {
 				in.StorageSize = q.String()
+			}
+			if s.volumeStuck(pvc) {
+				in.Status = status.Failed
 			}
 		}
 		seen[p.Name] = true
@@ -283,7 +298,7 @@ func (s *Service) instances(ctx context.Context, ns, name, primary string) ([]In
 		}
 		in := Instance{Name: pvc.Name, Role: "replica", Phase: "Pending", Status: status.Progressing,
 			PVC: pvc.Name, PVCPhase: string(pvc.Status.Phase), CreatedAt: pvc.CreationTimestamp.Time}
-		if pvc.Status.Phase == corev1.ClaimPending {
+		if s.volumeStuck(pvc) {
 			in.Status = status.Failed
 		}
 		out = append(out, in)

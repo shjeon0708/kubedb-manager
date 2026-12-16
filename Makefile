@@ -7,6 +7,10 @@ CHART := deploy/helm/kubedb-manager
 # CloudNativePG release used for local clusters. Check https://cloudnative-pg.io/releases/ for newer ones.
 CNPG_BRANCH ?= release-1.25
 CNPG_VERSION ?= 1.25.1
+# Use deploy/examples/kind-single.yaml on hosts where the inotify limits cannot be raised.
+KIND_CONFIG ?= deploy/examples/kind.yaml
+# Always target the kind cluster, never whatever context happens to be current (it may be a real cluster).
+KIND_CONTEXT := kind-kubedb
 
 .PHONY: help
 help: ## Show this help
@@ -47,19 +51,32 @@ images: ## Build both container images
 	docker build -t $(WEB_IMAGE):$(VERSION) frontend
 
 ## ---- local cluster (kind) ----
-.PHONY: kind-up kind-load kind-install kind-down
-kind-up: ## Create a kind cluster with CloudNativePG installed
-	kind create cluster --name kubedb --config deploy/examples/kind.yaml
-	kubectl apply --server-side -f https://raw.githubusercontent.com/cloudnative-pg/cloudnative-pg/$(CNPG_BRANCH)/releases/cnpg-$(CNPG_VERSION).yaml
-	kubectl -n cnpg-system rollout status deploy/cnpg-controller-manager --timeout=180s
+.PHONY: kind-check kind-up kind-load kind-install kind-down
+# Every kind node shares the host's per-user inotify limit. When it runs out, kubelet dies with
+# "inotify_init: too many open files" and kind only reports a timeout after four minutes.
+kind-check:
+	@command -v kind >/dev/null || { echo "kind is not installed: https://kind.sigs.k8s.io/docs/user/quick-start/#installation"; exit 1; }
+	@n=$$(cat /proc/sys/fs/inotify/max_user_instances 2>/dev/null || echo 512); \
+	if [ "$$n" -lt 512 ] && grep -q 'role: worker' $(KIND_CONFIG); then \
+	  echo "fs.inotify.max_user_instances is $$n; a multi-node kind cluster needs about 512. Either run"; \
+	  echo "  sudo sysctl fs.inotify.max_user_instances=512 fs.inotify.max_user_watches=524288"; \
+	  echo "or use one node: make kind-up KIND_CONFIG=deploy/examples/kind-single.yaml"; \
+	  exit 1; \
+	fi
+
+kind-up: kind-check ## Create a kind cluster with CloudNativePG installed
+	kind create cluster --name kubedb --config $(KIND_CONFIG)
+	kubectl --context $(KIND_CONTEXT) apply --server-side -f https://raw.githubusercontent.com/cloudnative-pg/cloudnative-pg/$(CNPG_BRANCH)/releases/cnpg-$(CNPG_VERSION).yaml
+	kubectl --context $(KIND_CONTEXT) -n cnpg-system rollout status deploy/cnpg-controller-manager --timeout=180s
 
 kind-load: images ## Load locally built images into kind
 	kind load docker-image $(API_IMAGE):$(VERSION) $(WEB_IMAGE):$(VERSION) --name kubedb
 
 kind-install: kind-load ## Install the chart into kind with the local images
-	helm upgrade --install kubedb-manager $(CHART) -n kubedb-manager --create-namespace \
+	helm --kube-context $(KIND_CONTEXT) upgrade --install kubedb-manager $(CHART) -n kubedb-manager --create-namespace \
 	  --set api.image.tag=$(VERSION) --set web.image.tag=$(VERSION) \
-	  --set secureCookie=false --set 'managedNamespaces={databases}'
+	  --set secureCookie=false --set 'managedNamespaces={databases}' \
+	  --wait --timeout 5m
 
 kind-down: ## Delete the kind cluster
 	kind delete cluster --name kubedb
