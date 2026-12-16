@@ -42,6 +42,10 @@
 | POST | `/databases/preview` | ✓ | 생성 요청이 만들 Cluster YAML (생성하지 않음) |
 | GET | `/databases/{ns}/{name}` | ✓ | 상세: 인스턴스, 진단, 조건 |
 | PATCH | `/databases/{ns}/{name}` | ✓ | 변경할 값만 보낸다: `instances`, `resources`, `storageSize`(확장만), `parameters`(빈 문자열은 기본값으로 복귀) → 200. 동시에 바뀐 경우 409 |
+| GET | `/alerts` | ✓ | 활성 알람, 규칙, 채널(비밀 값은 `********`), 기록, 고를 수 있는 조건과 채널 종류 |
+| POST, PUT, DELETE | `/alerts/rules[/{id}]` | ✓ | 알람 규칙 추가, 변경, 삭제 |
+| POST, PUT, DELETE | `/alerts/channels[/{id}]` | ✓ | 알람 채널 추가, 변경, 삭제. `********`를 그대로 보내면 저장된 값을 유지 |
+| POST | `/alerts/channels/{id}/test` | ✓ | 시험 메시지 전송 (본문 `{}`) |
 | DELETE | `/databases/{ns}/{name}` | ✓ | 본문 `{"confirm":"<name>"}` 필수 → 204 |
 | GET | `/databases/{ns}/{name}/manifest` | ✓ | Cluster 리소스 YAML (`managedFields` 제거) |
 | GET | `/databases/{ns}/{name}/metrics?range=1h` | ✓ | `range`=15m/1h/6h/24h/7d 또는 `start`,`end`(RFC 3339, 최대 31일) |

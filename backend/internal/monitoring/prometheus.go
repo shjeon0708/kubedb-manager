@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
+	"math"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -33,15 +35,44 @@ func Queries(t Target) map[string]string {
 	sel := fmt.Sprintf(`namespace=%q,pod=~%q`, t.Namespace, podRegex(t.Name))
 	pvc := fmt.Sprintf(`namespace=%q,persistentvolumeclaim=~%q`, t.Namespace, podRegex(t.Name))
 	return map[string]string{
-		CPU:            fmt.Sprintf(`sum(rate(container_cpu_usage_seconds_total{%s,container="postgres"}[2m]))`, sel),
-		Memory:         fmt.Sprintf(`sum(container_memory_working_set_bytes{%s,container="postgres"})`, sel),
-		Storage:        fmt.Sprintf(`sum(kubelet_volume_stats_used_bytes{%s})`, pvc),
-		Connections:    fmt.Sprintf(`sum(cnpg_backends_total{%s})`, sel),
-		TPS:            fmt.Sprintf(`sum(rate(cnpg_pg_stat_database_xact_commit{%[1]s,datname!~"template.*"}[2m]) + rate(cnpg_pg_stat_database_xact_rollback{%[1]s,datname!~"template.*"}[2m]))`, sel),
-		CacheHitRatio:  fmt.Sprintf(`sum(rate(cnpg_pg_stat_database_blks_hit{%[1]s}[5m])) / clamp_min(sum(rate(cnpg_pg_stat_database_blks_hit{%[1]s}[5m])) + sum(rate(cnpg_pg_stat_database_blks_read{%[1]s}[5m])), 1)`, sel),
+		CPU:    fmt.Sprintf(`sum(rate(container_cpu_usage_seconds_total{%s,container="postgres"}[2m]))`, sel),
+		Memory: fmt.Sprintf(`sum(container_memory_working_set_bytes{%s,container="postgres"})`, sel),
+		// Host-path volumes (kind, some on-premise clusters) have no volume statistics; use the database size there.
+		Storage:     fmt.Sprintf(`sum(kubelet_volume_stats_used_bytes{%s}) or sum(cnpg_pg_database_size_bytes{%s})`, pvc, sel),
+		Connections: fmt.Sprintf(`sum(cnpg_backends_total{%s})`, sel),
+		TPS:         fmt.Sprintf(`sum(rate(cnpg_pg_stat_database_xact_commit{%[1]s,datname!~"template.*"}[2m]) + rate(cnpg_pg_stat_database_xact_rollback{%[1]s,datname!~"template.*"}[2m]))`, sel),
+		// The "> 0" leaves idle periods without a value; a ratio of almost no reads would look like a cold cache.
+		CacheHitRatio:  fmt.Sprintf(`sum(rate(cnpg_pg_stat_database_blks_hit{%[1]s}[5m])) / ((sum(rate(cnpg_pg_stat_database_blks_hit{%[1]s}[5m])) + sum(rate(cnpg_pg_stat_database_blks_read{%[1]s}[5m]))) > 0)`, sel),
 		ReplicationLag: fmt.Sprintf(`max(cnpg_pg_replication_lag{%s})`, sel),
 		WALRate:        fmt.Sprintf(`sum(rate(cnpg_collector_wal_bytes{%s}[5m]))`, sel),
 	}
+}
+
+// healthQueries returns the PromQL of the values used only by alert rules.
+func healthQueries(t Target) map[string]string {
+	sel := fmt.Sprintf(`namespace=%q,pod=~%q`, t.Namespace, podRegex(t.Name))
+	return map[string]string{
+		ConnectionRatio: fmt.Sprintf(`max(sum by (pod) (cnpg_backends_total{%[1]s,usename!="streaming_replica"}) / on (pod) max by (pod) (cnpg_pg_settings_setting{%[1]s,name="max_connections"}))`, sel),
+		LongTransaction: fmt.Sprintf(`max(cnpg_backends_max_tx_duration_seconds{%s,usename!="streaming_replica"})`, sel),
+		LockWaits:       fmt.Sprintf(`sum(cnpg_backends_waiting_total{%s})`, sel),
+		Uptime:          fmt.Sprintf(`time() - max(cnpg_pg_postmaster_start_time{%s})`, sel),
+		WALPending:      fmt.Sprintf(`max(cnpg_collector_pg_wal_archive_status{%s,value="ready"})`, sel),
+		XIDAge:          fmt.Sprintf(`max(cnpg_pg_database_xid_age{%s})`, sel),
+	}
+}
+
+// Health returns the current metrics together with the values used only by alert rules.
+func (p *Prometheus) Health(ctx context.Context, t Target) (map[string]float64, error) {
+	out, err := p.Current(ctx, t)
+	if err != nil {
+		return nil, err
+	}
+	extra, err := p.instant(ctx, healthQueries(t))
+	if err != nil {
+		return nil, err
+	}
+	maps.Copy(out, extra)
+	return out, nil
 }
 
 // Range runs every metric query over the window.
@@ -76,8 +107,12 @@ func (p *Prometheus) Range(ctx context.Context, t Target, r Range) (*Series, err
 
 // Current runs every metric query at the present instant.
 func (p *Prometheus) Current(ctx context.Context, t Target) (map[string]float64, error) {
+	return p.instant(ctx, Queries(t))
+}
+
+func (p *Prometheus) instant(ctx context.Context, queries map[string]string) (map[string]float64, error) {
 	out := map[string]float64{}
-	for key, q := range Queries(t) {
+	for key, q := range queries {
 		res, err := p.query(ctx, "/api/v1/query", url.Values{"query": {q}})
 		if err != nil {
 			return nil, err
@@ -136,7 +171,8 @@ func toPoint(pair []any) (Point, bool) {
 		return Point{}, false
 	}
 	v, err := strconv.ParseFloat(s, 64)
-	if err != nil {
+	// Prometheus answers NaN for 0/0, which JSON cannot carry.
+	if err != nil || math.IsNaN(v) || math.IsInf(v, 0) {
 		return Point{}, false
 	}
 	return Point{T: int64(ts), V: v}, true

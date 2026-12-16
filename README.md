@@ -35,6 +35,8 @@ cd kubedb-manager
 | 하고 싶은 일 | 방법 |
 |---|---|
 | 복제본 늘리기, CPU·메모리·PostgreSQL 설정 바꾸기 | DB 화면 오른쪽 위 **Edit & scale** |
+| 문제가 생기면 알림 받기 | 왼쪽 **Alerts** → **Add channel**에서 Slack, 이메일, 텔레그램 등을 추가 |
+| 알림 조건 바꾸기 | **Alerts** → **New rule**에서 조건, 기준값, 지속 시간 선택 |
 | DB 지우기 | DB 화면 오른쪽 위 **Delete** |
 | 접속이 끊겼을 때 (재부팅 후 등) | `./quickstart.sh open` |
 | 비밀번호 다시 보기 | `./quickstart.sh password` |
@@ -64,6 +66,7 @@ cd kubedb-manager
 | Databases | 검색·상태 필터·정렬, 5단계 생성 마법사 |
 | Database 상세 | Overview / Instances / Metrics / Configuration / Backups / Events / YAML 탭, 연결 정보, 인스턴스·CPU·메모리·스토리지·PostgreSQL 설정 변경, 삭제 |
 | Monitoring | DB 선택 + 기간(15분–7일) 별 CPU, 메모리, 스토리지, 연결 수, TPS, 캐시 적중률, 복제 지연, WAL |
+| Alerts | CPU·메모리·디스크·연결 수·복제 지연 등 16가지 조건을 골라 기준값, 지속 시간, 대상 DB 지정. Slack, Discord, Telegram, Teams, 이메일, 웹훅으로 전송 |
 | Backup & Recovery | DB별 스케줄 백업 상태 |
 | Events | 원인·조치가 붙은 이벤트 피드 (OOM, 장애 조치, 스케줄링 실패, 스토리지, 백업) |
 | Clusters | 노드·압박 상태, StorageClass, 관리 네임스페이스, Operator 버전 |
@@ -99,7 +102,7 @@ helm install kubedb-manager deploy/helm/kubedb-manager \
 
 ```
 Browser ──► web (Next.js) ──/api/*──► api (Go, client-go) ──► Kubernetes API ──► CloudNativePG Operator ──► PostgreSQL Pods
-                                            └──────────────► Prometheus (선택)
+                                            └──────────────► Prometheus (함께 설치, 기존 것도 사용 가능)
 ```
 
 | 영역 | 기술 |

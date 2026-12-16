@@ -1,6 +1,6 @@
 "use client";
 import {
-  Activity, Archive, Bell, Database, LayoutDashboard, Server, Settings, type LucideIcon,
+  Activity, Archive, Bell, BellRing, Database, LayoutDashboard, Server, Settings, type LucideIcon,
 } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
@@ -21,6 +21,7 @@ const NAV: { section: string; items: { href: string; label: string; icon: Lucide
     section: "Operations",
     items: [
       { href: "/monitoring", label: "Monitoring", icon: Activity },
+      { href: "/alerts", label: "Alerts", icon: BellRing },
       { href: "/events", label: "Events", icon: Bell },
     ],
   },

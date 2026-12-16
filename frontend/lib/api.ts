@@ -1,4 +1,7 @@
 import type {
+  AlertChannel,
+  AlertRule,
+  Alerts,
   ClusterDetail,
   ClusterSummary,
   CreateDatabaseRequest,
@@ -84,4 +87,15 @@ export const api = {
   databaseEvents: (ns: string, name: string) => request<KubeEvent[]>("GET", `${dbPath(ns, name)}/events`),
   events: (f: { namespace?: string; database?: string; type?: string; limit?: number } = {}) =>
     request<KubeEvent[]>("GET", `/events${qs(f)}`),
+
+  alerts: () => request<Alerts>("GET", "/alerts"),
+  saveAlertRule: ({ id, ...rule }: AlertRule) =>
+    id ? request<AlertRule>("PUT", `/alerts/rules/${enc(id)}`, rule) : request<AlertRule>("POST", "/alerts/rules", rule),
+  deleteAlertRule: (id: string) => request<void>("DELETE", `/alerts/rules/${enc(id)}`),
+  saveAlertChannel: ({ id, name, type, enabled, config }: AlertChannel) => {
+    const body = { name, type, enabled, config };
+    return id ? request<AlertChannel>("PUT", `/alerts/channels/${enc(id)}`, body) : request<AlertChannel>("POST", "/alerts/channels", body);
+  },
+  deleteAlertChannel: (id: string) => request<void>("DELETE", `/alerts/channels/${enc(id)}`),
+  testAlertChannel: (id: string) => request<void>("POST", `/alerts/channels/${enc(id)}/test`, {}),
 };
