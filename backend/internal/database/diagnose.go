@@ -37,7 +37,7 @@ func Diagnose(d Database, instances []Instance) []Diagnosis {
 	}
 
 	for _, in := range instances {
-		if in.PVCPhase == "Pending" {
+		if in.PVCPhase == "Pending" && in.Status != status.Progressing {
 			add(status.Failed, "VolumePending", "Volume for "+in.Name+" is Pending",
 				"The PersistentVolumeClaim "+in.PVC+" has not been bound, so the instance cannot start.",
 				"Check that the StorageClass exists, has a working provisioner and that the cluster has capacity.")

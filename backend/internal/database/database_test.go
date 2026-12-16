@@ -268,3 +268,49 @@ func TestDiagnoseFindsOOMAndPendingVolume(t *testing.T) {
 		}
 	}
 }
+
+func TestInstancesDuringProvisioning(t *testing.T) {
+	svc, core, _ := newTestService(t)
+	ctx := context.Background()
+	created := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	labels := map[string]string{kube.LabelCNPGCluster: "orders"}
+	isController := true
+	job := &corev1.Pod{
+		ObjectMeta: metav1.ObjectMeta{Name: "orders-1-initdb-abcde", Namespace: "db", Labels: labels,
+			OwnerReferences: []metav1.OwnerReference{{Kind: "Job", Name: "orders-1-initdb", Controller: &isController}}},
+		Status: corev1.PodStatus{Phase: corev1.PodSucceeded},
+	}
+	pvc := &corev1.PersistentVolumeClaim{
+		ObjectMeta: metav1.ObjectMeta{Name: "orders-1", Namespace: "db", Labels: labels, CreationTimestamp: metav1.NewTime(created)},
+		Status:     corev1.PersistentVolumeClaimStatus{Phase: corev1.ClaimPending},
+	}
+	if _, err := core.CoreV1().Pods("db").Create(ctx, job, metav1.CreateOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := core.CoreV1().PersistentVolumeClaims("db").Create(ctx, pvc, metav1.CreateOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		age       time.Duration
+		want      status.Status
+		diagnoses int
+	}{
+		{5 * time.Second, status.Progressing, 0},
+		{10 * time.Minute, status.Failed, 1},
+	} {
+		svc.now = func() time.Time { return created.Add(tc.age) }
+		got, err := svc.instances(ctx, "db", "orders", "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(got) != 1 || got[0].Name != "orders-1" {
+			t.Fatalf("job pods must not be listed as instances: %+v", got)
+		}
+		if got[0].Status != tc.want {
+			t.Errorf("after %s: status = %s, want %s", tc.age, got[0].Status, tc.want)
+		}
+		if n := len(Diagnose(Database{Instances: 2, Status: status.Progressing}, got)); n != tc.diagnoses {
+			t.Errorf("after %s: %d diagnoses, want %d", tc.age, n, tc.diagnoses)
+		}
+	}
+}
