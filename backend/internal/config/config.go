@@ -28,6 +28,11 @@ type Config struct {
 	// PrometheusURL is optional. Without it the metrics endpoints answer 503.
 	PrometheusURL string
 
+	// AlertsSecret and PodNamespace locate the Secret that keeps alert rules and channels.
+	// Without them the settings are lost on restart.
+	AlertsSecret string
+	PodNamespace string
+
 	// Demo runs against in-memory fake Kubernetes clients seeded with sample data.
 	Demo bool
 }
@@ -41,6 +46,8 @@ func Load() (*Config, error) {
 		JWTSecret:         []byte(os.Getenv("KDM_JWT_SECRET")),
 		Namespaces:        splitList(env("KDM_NAMESPACES", "kubedb-demo")),
 		PrometheusURL:     strings.TrimRight(os.Getenv("KDM_PROMETHEUS_URL"), "/"),
+		AlertsSecret:      os.Getenv("KDM_ALERTS_SECRET"),
+		PodNamespace:      os.Getenv("KDM_POD_NAMESPACE"),
 	}
 
 	var err error

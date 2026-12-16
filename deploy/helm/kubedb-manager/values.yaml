@@ -17,8 +17,23 @@ auth:
   sessionTTLMinutes: 60
 
 monitoring:
-  # -- Prometheus base URL, e.g. http://prometheus-operated.monitoring:9090. Empty disables metrics.
+  # -- Use your own Prometheus, e.g. http://prometheus-operated.monitoring:9090.
+  # It must scrape the CloudNativePG pods and the kubelet. When set, the bundled one is not installed.
   prometheusURL: ""
+  # -- Small Prometheus installed next to the console, for metrics and alerts without extra setup.
+  prometheus:
+    enabled: true
+    image:
+      repository: quay.io/prometheus/prometheus
+      tag: v3.5.0
+    retention: 15d
+    persistence:
+      enabled: true
+      size: 8Gi
+      storageClass: ""   # empty uses the cluster default
+    resources:
+      requests: { cpu: 50m, memory: 256Mi }
+      limits: { memory: 1Gi }
 
 # -- Run with in-memory sample data instead of the cluster (for trying the UI). Never in production.
 demo: false

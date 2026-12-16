@@ -5,7 +5,6 @@
 - Kubernetes 1.28 이상, 기본 StorageClass
 - [CloudNativePG](https://cloudnative-pg.io/) Operator
 - Helm 3
-- (선택) Prometheus + CNPG PodMonitor — 지표 화면용
 - (선택) CSI VolumeSnapshotClass — 스냅샷 백업용
 
 CloudNativePG 설치 (버전은 최신 릴리스를 확인):
@@ -47,7 +46,8 @@ kubectl -n kubedb-manager port-forward svc/kubedb-manager-web 8080:80
 | `createNamespaces` | `true` | 네임스페이스가 없으면 생성 |
 | `operator.namespace` | `cnpg-system` | Operator 상태 확인 위치 |
 | `auth.existingSecret` | `""` | `admin-password-hash`, `jwt-secret` 키를 가진 Secret |
-| `monitoring.prometheusURL` | `""` | 비우면 지표 비활성 |
+| `monitoring.prometheus.enabled` | `true` | 지표와 알람용 Prometheus를 함께 설치 (PVC 8Gi, 15일 보관) |
+| `monitoring.prometheusURL` | `""` | 이미 쓰는 Prometheus 주소. 지정하면 함께 설치하지 않는다. CNPG Pod와 kubelet을 수집해야 한다 |
 | `ingress.*` | 비활성 | 호스트, TLS Secret |
 | `secureCookie` | `true` | HTTP 테스트 때만 false |
 | `demo` | `false` | 샘플 데이터 모드 |

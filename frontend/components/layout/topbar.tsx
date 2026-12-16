@@ -101,14 +101,34 @@ function Notifications() {
     queryFn: () => api.events({ type: "Warning", limit: 6 }),
     refetchInterval: 30_000,
   });
+  const { data: alerts } = useQuery({ queryKey: ["alerts"], queryFn: api.alerts, refetchInterval: 30_000 });
+  const firing = alerts?.active.filter((a) => a.state === "firing") ?? [];
+  const count = firing.length + events.length;
   return (
     <DropdownMenu.Root>
-      <DropdownMenu.Trigger className="relative rounded-md p-2 text-muted hover:bg-surface-2 hover:text-fg" aria-label={`Notifications (${events.length})`}>
+      <DropdownMenu.Trigger className="relative rounded-md p-2 text-muted hover:bg-surface-2 hover:text-fg" aria-label={`Notifications (${count})`}>
         <Bell className="size-4" />
-        {events.length > 0 && <span className="absolute right-1.5 top-1.5 size-1.5 rounded-full bg-st-failed" />}
+        {count > 0 && <span className="absolute right-1.5 top-1.5 size-1.5 rounded-full bg-st-failed" />}
       </DropdownMenu.Trigger>
       <DropdownMenu.Portal>
         <DropdownMenu.Content align="end" sideOffset={6} className={`${menuContent} w-80`}>
+          {firing.length > 0 && (
+            <>
+              <p className="px-2 py-1.5 text-xs font-medium text-muted">Active alerts</p>
+              {firing.slice(0, 5).map((a) => (
+                <DropdownMenu.Item key={a.ruleId + a.database} asChild className={`${menuItem} items-start`}>
+                  <Link href="/alerts">
+                    <span className="mt-1.5"><StatusDot status={a.severity === "critical" ? "Failed" : a.severity === "warning" ? "Warning" : "Progressing"} /></span>
+                    <span className="min-w-0">
+                      <span className="block truncate font-medium">{a.name} · {a.database}</span>
+                      <span className="block truncate text-xs text-muted">{a.summary}</span>
+                    </span>
+                  </Link>
+                </DropdownMenu.Item>
+              ))}
+              <DropdownMenu.Separator className="my-1 h-px bg-border" />
+            </>
+          )}
           <p className="px-2 py-1.5 text-xs font-medium text-muted">Recent warnings</p>
           {events.length === 0 && <p className="px-2 py-3 text-sm text-muted">No warnings. All quiet.</p>}
           {events.map((e) => (

@@ -7,6 +7,9 @@ metadata:
     app.kubernetes.io/component: api
 spec:
   replicas: 1
+  # Two copies would both evaluate the alert rules and send every message twice.
+  strategy:
+    type: Recreate
   selector:
     matchLabels: {{- include "kdm.selector" (dict "root" . "component" "api") | nindent 6 }}
   template:
@@ -39,7 +42,12 @@ spec:
             - name: KDM_SECURE_COOKIE
               value: {{ .Values.secureCookie | quote }}
             - name: KDM_PROMETHEUS_URL
-              value: {{ .Values.monitoring.prometheusURL | quote }}
+              value: {{ include "kdm.prometheusURL" . | quote }}
+            - name: KDM_ALERTS_SECRET
+              value: {{ $fullname }}-alerts
+            - name: KDM_POD_NAMESPACE
+              valueFrom:
+                fieldRef: { fieldPath: metadata.namespace }
             - name: KDM_DEMO
               value: {{ .Values.demo | quote }}
             - name: KDM_ADMIN_PASSWORD_HASH

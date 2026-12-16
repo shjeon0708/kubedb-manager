@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"encoding/json"
 	"io"
 	"log/slog"
@@ -12,6 +13,7 @@ import (
 
 	"golang.org/x/crypto/bcrypt"
 
+	"github.com/shjeon0708/kubedb-manager/backend/internal/alerts"
 	"github.com/shjeon0708/kubedb-manager/backend/internal/audit"
 	"github.com/shjeon0708/kubedb-manager/backend/internal/auth"
 	"github.com/shjeon0708/kubedb-manager/backend/internal/cluster"
@@ -196,4 +198,58 @@ func TestOverviewWithoutDatabasesReturnsArrays(t *testing.T) {
 			t.Errorf("%s is %T, want a JSON array", k, body[k])
 		}
 	}
+}
+
+func TestAlertsAPI(t *testing.T) {
+	ts := newDemoServer(t)
+	if resp, _ := do(t, ts, nil, "GET", "/api/v1/alerts", ""); resp.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("alerts without login: %d", resp.StatusCode)
+	}
+	c := login(t, ts)
+	resp, body := do(t, ts, c, "GET", "/api/v1/alerts", "")
+	if resp.StatusCode != 200 || len(body["rules"].([]any)) == 0 {
+		t.Fatalf("alerts: %d %v", resp.StatusCode, body)
+	}
+	for _, k := range []string{"active", "rules", "channels", "history", "metrics", "channelTypes"} {
+		if _, ok := body[k].([]any); !ok {
+			t.Errorf("%s is %T, want a JSON array", k, body[k])
+		}
+	}
+	resp, body = do(t, ts, c, "POST", "/api/v1/alerts/rules", `{"name":"CPU","metric":"cpuPercent","operator":">","threshold":70,"severity":"warning","enabled":true}`)
+	if resp.StatusCode != http.StatusCreated {
+		t.Fatalf("create rule: %d %v", resp.StatusCode, body)
+	}
+	path := "/api/v1/alerts/rules/" + body["id"].(string)
+	if resp, _ = do(t, ts, c, "PUT", path, `{"name":"CPU","metric":"cpuPercent","operator":">","threshold":-1,"severity":"warning"}`); resp.StatusCode != http.StatusUnprocessableEntity {
+		t.Fatalf("invalid rule: %d", resp.StatusCode)
+	}
+	if resp, _ = do(t, ts, c, "DELETE", path, ""); resp.StatusCode != http.StatusNoContent {
+		t.Fatalf("delete rule: %d", resp.StatusCode)
+	}
+}
+
+// Every condition offered in the UI must receive a value from a full metrics provider.
+func TestAlertSamplesCoverTheCatalog(t *testing.T) {
+	log := slog.New(slog.NewTextHandler(io.Discard, nil))
+	clients := demo.NewClients(time.Now())
+	ns := []string{"production"}
+	cfg := &config.Config{Namespaces: ns, Demo: true}
+	srv := New(Deps{Config: cfg, Log: log, Metrics: monitoring.Demo{Now: time.Now},
+		Databases: database.NewService(clients, ns, cfg.NamespaceAllowed, nil, log)})
+	samples, warning, err := srv.alertSamples(context.Background())
+	if err != nil || warning != "" || len(samples) == 0 {
+		t.Fatalf("samples: %v %q %d", err, warning, len(samples))
+	}
+	for _, s := range samples {
+		if s.Database != "production/production" {
+			continue
+		}
+		for _, m := range alerts.Metrics {
+			if _, ok := s.Values[m.Key]; !ok {
+				t.Errorf("no value for %s", m.Key)
+			}
+		}
+		return
+	}
+	t.Fatal("demo database not found")
 }
