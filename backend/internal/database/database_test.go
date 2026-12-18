@@ -42,7 +42,7 @@ func TestValidate(t *testing.T) {
 		{"uppercase name", func(r *CreateRequest) { r.Name = "Orders" }, "name"},
 		{"name too long", func(r *CreateRequest) { r.Name = strings.Repeat("a", 41) }, "name"},
 		{"foreign namespace", func(r *CreateRequest) { r.Namespace = "kube-system" }, "namespace"},
-		{"unsupported version", func(r *CreateRequest) { r.Version = 12 }, "version"},
+		{"unsupported version", func(r *CreateRequest) { r.Version = "12" }, "version"},
 		{"zero instances", func(r *CreateRequest) { r.Instances = -1 }, "instances"},
 		{"reserved database", func(r *CreateRequest) { r.Database = "postgres" }, "database"},
 		{"reserved owner", func(r *CreateRequest) { r.Owner = "streaming_replica" }, "owner"},
@@ -75,7 +75,7 @@ func TestValidate(t *testing.T) {
 
 func TestBuildClusterAndSummarizeRoundTrip(t *testing.T) {
 	r := validRequest()
-	r.Version, r.Instances = 17, 3
+	r.Version, r.Instances = "17", 3
 	r.Storage = Storage{Size: "50Gi", StorageClass: "fast"}
 	r.Backup = BackupSettings{Enabled: true, Schedule: "weekly", RetentionDays: 30, SnapshotClass: "csi-snap"}
 	obj := BuildCluster(&r)
@@ -161,7 +161,7 @@ func newTestService(t *testing.T, objs ...runtime.Object) (*Service, *fake.Clien
 	t.Helper()
 	core := fake.NewSimpleClientset()
 	dyn := dynamicfake.NewSimpleDynamicClientWithCustomListKinds(runtime.NewScheme(), map[schema.GroupVersionResource]string{
-		kube.CNPGCluster: "ClusterList", kube.CNPGScheduledBackup: "ScheduledBackupList",
+		kube.CNPGCluster: "ClusterList", kube.CNPGScheduledBackup: "ScheduledBackupList", kube.PerconaMySQL: "PerconaServerMySQLList",
 	}, objs...)
 	pw := func() (string, error) { return "secret-pw", nil }
 	svc := NewService(&kube.Clients{Core: core, Dynamic: dyn}, []string{"db"}, allowAll, pw, slog.New(slog.NewTextHandler(io.Discard, nil)))
@@ -300,7 +300,7 @@ func TestInstancesDuringProvisioning(t *testing.T) {
 		{10 * time.Minute, status.Failed, 1},
 	} {
 		svc.now = func() time.Time { return created.Add(tc.age) }
-		got, err := svc.instances(ctx, "db", "orders", "")
+		got, err := svc.instances(ctx, postgres, Database{Name: "orders", Namespace: "db", Instances: 1})
 		if err != nil {
 			t.Fatal(err)
 		}

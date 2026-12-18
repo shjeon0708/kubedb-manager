@@ -9,6 +9,7 @@ import { StatusBadge } from "@/components/status-badge";
 import { Card } from "@/components/ui/card";
 import { Select } from "@/components/ui/input";
 import { api } from "@/lib/api";
+import { engineOf } from "@/lib/engines";
 import { RANGES } from "@/lib/metrics";
 
 export function MonitoringView() {
@@ -22,7 +23,7 @@ export function MonitoringView() {
 
   return (
     <>
-      <PageHeader title="Monitoring" description="PostgreSQL and resource metrics from Prometheus, per database."
+      <PageHeader title="Monitoring" description="Database and resource metrics from Prometheus, per database."
         actions={
           <>
             <Select value={selected} onChange={(e) => setSelected(e.target.value)} className="w-60" aria-label="Database">
@@ -39,9 +40,9 @@ export function MonitoringView() {
         <>
           <div className="mb-4 flex items-center gap-3 text-sm">
             <span className="font-medium">{db.name}</span><StatusBadge status={db.status} size="sm" />
-            <span className="text-muted">PG {db.version} · {db.readyInstances}/{db.instances} ready</span>
+            <span className="text-muted">{engineOf(db).label} {db.version} · {db.readyInstances}/{db.instances} ready</span>
           </div>
-          <MetricsGrid namespace={db.namespace} name={db.name} range={range} />
+          <MetricsGrid namespace={db.namespace} name={db.name} engine={db.engine} range={range} />
         </>
       )}
     </>

@@ -1,5 +1,5 @@
 // Package demo runs the manager against in-memory fake Kubernetes clients seeded
-// with sample databases, and simulates CloudNativePG reconciling new clusters,
+// with sample databases, and simulates the operators reconciling new clusters,
 // so the whole UI can be explored without a cluster (KDM_DEMO=true).
 package demo
 
@@ -25,36 +25,45 @@ import (
 	dynamicfake "k8s.io/client-go/dynamic/fake"
 	"k8s.io/client-go/kubernetes/fake"
 
+	"github.com/shjeon0708/kubedb-manager/backend/internal/cluster"
 	"github.com/shjeon0708/kubedb-manager/backend/internal/database"
 	"github.com/shjeon0708/kubedb-manager/backend/internal/kube"
 )
 
-// OperatorNamespace is where the demo CloudNativePG Deployment lives.
-const OperatorNamespace = "cnpg-system"
+// Operators says where the demo operator Deployments live.
+var Operators = cluster.OperatorNamespaces{PostgreSQL: "cnpg-system", MySQL: "percona-mysql"}
 
 var uid atomic.Int64
 
 func newUID() types.UID { return types.UID(fmt.Sprintf("demo-%06d", uid.Add(1))) }
 
 type sample struct {
-	ns, name           string
-	version, instances int
-	cpu, mem, size     string
-	age                time.Duration
-	phase              string
-	ready              int
-	backup             bool
-	oomPod             int // pod index with an OOMKilled history, -1 for none
+	ns, name       string
+	version        database.Version
+	instances      int
+	cpu, mem, size string
+	age            time.Duration
+	phase          string
+	ready          int
+	backup         bool
+	oomPod         int // pod index with an OOMKilled history, -1 for none
 }
 
 var samples = []sample{
-	{"production", "production", 16, 3, "2", "4Gi", "50Gi", 41 * 24 * time.Hour, "Cluster in healthy state", 3, true, -1},
-	{"production", "orders", 16, 3, "1", "2Gi", "100Gi", 27 * 24 * time.Hour, "Cluster in healthy state", 3, true, -1},
-	{"production", "billing", 16, 2, "1", "2Gi", "40Gi", 19 * 24 * time.Hour, "Cluster in healthy state", 1, true, 2},
-	{"staging", "staging", 16, 1, "500m", "1Gi", "20Gi", 12 * 24 * time.Hour, "Cluster in healthy state", 1, true, -1},
-	{"staging", "analytics", 17, 2, "1", "4Gi", "80Gi", 6 * 24 * time.Hour, "Cluster in healthy state", 2, false, -1},
-	{"development", "development", 17, 1, "250m", "512Mi", "10Gi", 4 * time.Minute, "", 0, false, -1},
+	{"production", "production", "16", 3, "2", "4Gi", "50Gi", 41 * 24 * time.Hour, "Cluster in healthy state", 3, true, -1},
+	{"production", "orders", "16", 3, "1", "2Gi", "100Gi", 27 * 24 * time.Hour, "Cluster in healthy state", 3, true, -1},
+	{"production", "billing", "16", 2, "1", "2Gi", "40Gi", 19 * 24 * time.Hour, "Cluster in healthy state", 1, true, 2},
+	{"staging", "staging", "16", 1, "500m", "1Gi", "20Gi", 12 * 24 * time.Hour, "Cluster in healthy state", 1, true, -1},
+	{"staging", "analytics", "17", 2, "1", "4Gi", "80Gi", 6 * 24 * time.Hour, "Cluster in healthy state", 2, false, -1},
+	{"development", "development", "17", 1, "250m", "512Mi", "10Gi", 4 * time.Minute, "", 0, false, -1},
+	{"production", "shop", mysqlVersion, 3, "1", "4Gi", "60Gi", 33 * 24 * time.Hour, mysqlReady, 3, false, -1},
 }
+
+// mysqlVersion marks a sample as a MySQL database; mysqlReady is the operator's healthy state.
+const (
+	mysqlVersion = "8.4"
+	mysqlReady   = "ready"
+)
 
 // NewClients builds fake clients seeded with nodes, storage classes, the operator,
 // sample databases with their pods, volumes and events.
@@ -64,6 +73,7 @@ func NewClients(now time.Time) *kube.Clients {
 		kube.CNPGCluster:         "ClusterList",
 		kube.CNPGBackup:          "BackupList",
 		kube.CNPGScheduledBackup: "ScheduledBackupList",
+		kube.PerconaMySQL:        "PerconaServerMySQLList",
 	})
 	core := fake.NewSimpleClientset()
 	disc := core.Discovery().(*fakediscovery.FakeDiscovery)
@@ -75,6 +85,9 @@ func NewClients(now time.Time) *kube.Clients {
 			{Name: "backups", Kind: "Backup", Namespaced: true},
 			{Name: "scheduledbackups", Kind: "ScheduledBackup", Namespaced: true},
 		},
+	}, {
+		GroupVersion: kube.PerconaMySQL.GroupVersion().String(),
+		APIResources: []metav1.APIResource{{Name: "perconaservermysqls", Kind: "PerconaServerMySQL", Namespaced: true}},
 	}}
 
 	ctx := context.Background()
@@ -87,7 +100,7 @@ func NewClients(now time.Time) *kube.Clients {
 }
 
 func seedInfra(ctx context.Context, c *kube.Clients, now time.Time) {
-	for _, ns := range []string{"production", "staging", "development", OperatorNamespace} {
+	for _, ns := range []string{"production", "staging", "development", Operators.PostgreSQL, Operators.MySQL} {
 		_, _ = c.Core.CoreV1().Namespaces().Create(ctx, &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: ns}}, metav1.CreateOptions{})
 	}
 	nodes := []struct {
@@ -136,13 +149,18 @@ func seedInfra(ctx context.Context, c *kube.Clients, now time.Time) {
 	}
 
 	one := int32(1)
-	_, _ = c.Core.AppsV1().Deployments(OperatorNamespace).Create(ctx, &appsv1.Deployment{
-		ObjectMeta: metav1.ObjectMeta{Name: "cnpg-controller-manager", Namespace: OperatorNamespace},
-		Spec: appsv1.DeploymentSpec{Replicas: &one, Template: corev1.PodTemplateSpec{Spec: corev1.PodSpec{
-			Containers: []corev1.Container{{Name: "manager", Image: "ghcr.io/cloudnative-pg/cloudnative-pg:1.25.1"}},
-		}}},
-		Status: appsv1.DeploymentStatus{ReadyReplicas: 1, Replicas: 1},
-	}, metav1.CreateOptions{})
+	for _, op := range []struct{ ns, name, image string }{
+		{Operators.PostgreSQL, "cnpg-controller-manager", "ghcr.io/cloudnative-pg/cloudnative-pg:1.25.1"},
+		{Operators.MySQL, "ps-operator", "percona/percona-server-mysql-operator:1.3.0"},
+	} {
+		_, _ = c.Core.AppsV1().Deployments(op.ns).Create(ctx, &appsv1.Deployment{
+			ObjectMeta: metav1.ObjectMeta{Name: op.name, Namespace: op.ns},
+			Spec: appsv1.DeploymentSpec{Replicas: &one, Template: corev1.PodTemplateSpec{Spec: corev1.PodSpec{
+				Containers: []corev1.Container{{Name: "manager", Image: op.image}},
+			}}},
+			Status: appsv1.DeploymentStatus{ReadyReplicas: 1, Replicas: 1},
+		}, metav1.CreateOptions{})
+	}
 }
 
 func seedDatabase(ctx context.Context, c *kube.Clients, s sample, now time.Time) {
@@ -153,12 +171,24 @@ func seedDatabase(ctx context.Context, c *kube.Clients, s sample, now time.Time)
 		Database:  "app", Owner: "app",
 		Backup: database.BackupSettings{Enabled: s.backup, Schedule: "daily", RetentionDays: 14},
 	}
-	obj := database.BuildCluster(&req)
+	if s.version == mysqlVersion {
+		req.Engine = database.EngineMySQL
+	}
+	req.Defaults()
+	obj := database.Build(&req)
 	created := now.Add(-s.age)
 	obj.SetCreationTimestamp(metav1.NewTime(created))
 	obj.SetUID(newUID())
 	if s.phase != "" {
 		setStatus(obj, s.phase, s.ready, s.name+"-1", created)
+	}
+	if req.Engine == database.EngineMySQL {
+		setMySQLStatus(obj, s.phase, s.ready, created)
+		_, _ = c.Dynamic.Resource(kube.PerconaMySQL).Namespace(s.ns).Create(ctx, obj, metav1.CreateOptions{})
+		for i := range s.instances {
+			createMySQLInstance(ctx, c, s.ns, s.name, i, s.size, created)
+		}
+		return
 	}
 	_, _ = c.Dynamic.Resource(kube.CNPGCluster).Namespace(s.ns).Create(ctx, obj, metav1.CreateOptions{})
 	if s.phase == "" {
@@ -272,6 +302,7 @@ func Simulate(ctx context.Context, c *kube.Clients, namespaces []string, log *sl
 }
 
 func reconcile(ctx context.Context, c *kube.Clients, ns string, log *slog.Logger) {
+	reconcileMySQL(ctx, c, ns, log)
 	list, err := c.Dynamic.Resource(kube.CNPGCluster).Namespace(ns).List(ctx, metav1.ListOptions{})
 	if err != nil {
 		return

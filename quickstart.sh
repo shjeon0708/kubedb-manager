@@ -90,8 +90,8 @@ create_cluster() {
   if [[ $'\n'"$clusters"$'\n' == *$'\n'"$CLUSTER"$'\n'* ]]; then
     kind export kubeconfig --name "$CLUSTER" >/dev/null 2>&1
     ok "이미 있는 '$CLUSTER' 클러스터를 사용합니다"
-    kubectl --context "kind-$CLUSTER" get crd clusters.postgresql.cnpg.io >/dev/null 2>&1 ||
-      die "CloudNativePG 설치가 끝나지 않은 클러스터입니다. ./quickstart.sh delete 후 다시 실행하세요."
+    run_logged make kind-operators
+    ok "PostgreSQL, MySQL Operator 준비됨"
     return
   fi
   local config=deploy/examples/kind.yaml limit
@@ -105,7 +105,22 @@ create_cluster() {
     fi
   fi
   run_logged make kind-up KIND_CONFIG="$config"
-  ok "쿠버네티스와 PostgreSQL Operator 준비됨"
+  ok "쿠버네티스와 PostgreSQL, MySQL Operator 준비됨"
+}
+
+# Ubuntu의 mysql-server 패키지가 설치한 AppArmor 프로필은 kind 컨테이너 안의 mysqld에도 적용되어
+# 설정 파일을 읽지 못하게 합니다. 그러면 MySQL이 계속 재시작됩니다.
+check_apparmor() {
+  local profile=/etc/apparmor.d/usr.sbin.mysqld
+  if [ ! -e "$profile" ] || [ -e /etc/apparmor.d/disable/usr.sbin.mysqld ]; then return; fi
+  [ "$(cat /sys/module/apparmor/parameters/enabled 2>/dev/null)" = Y ] || return 0
+  warn "이 컴퓨터에 설치된 MySQL의 보안 프로필(AppArmor)이 켜져 있어, 여기서 만드는 MySQL DB가 시작되지 않습니다. (PostgreSQL은 괜찮습니다)"
+  local fix="ln -sf $profile /etc/apparmor.d/disable/ && apparmor_parser -R $profile"
+  if ask "프로필을 끌까요? 이 컴퓨터에 직접 설치한 MySQL의 추가 보호가 꺼집니다. (sudo 비밀번호 필요)"; then
+    sudo sh -c "$fix" || warn "프로필을 끄지 못했습니다"
+  else
+    warn "MySQL을 쓰려면 나중에 실행하세요: sudo sh -c '$fix'"
+  fi
 }
 
 run_logged() { # 긴 출력은 파일에 남기고, 실패했을 때만 보여 줍니다.
@@ -183,12 +198,13 @@ delete_all() {
 }
 
 case "${1:-install}" in
-  install)  check_requirements; create_cluster; install_app; open_console ;;
+  install)  check_requirements; check_apparmor; create_cluster; install_app; open_console ;;
   open)     open_console ;;
   password) password ;;
   status)   kubectl --context "kind-$CLUSTER" get nodes
             kubectl --context "kind-$CLUSTER" -n "$NS" get pods
-            kubectl --context "kind-$CLUSTER" get clusters.postgresql.cnpg.io -A ;;
+            kubectl --context "kind-$CLUSTER" get clusters.postgresql.cnpg.io -A
+            kubectl --context "kind-$CLUSTER" get perconaservermysqls.ps.percona.com -A ;;
   delete)   delete_all "${2:-}" ;;
   help|-h|--help)
     cat <<'EOF'

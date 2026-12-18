@@ -7,6 +7,8 @@ CHART := deploy/helm/kubedb-manager
 # CloudNativePG release used for local clusters. Check https://cloudnative-pg.io/releases/ for newer ones.
 CNPG_BRANCH ?= release-1.25
 CNPG_VERSION ?= 1.25.1
+# Percona Operator for MySQL. backend/internal/database/percona.go is written for this release.
+PS_OPERATOR_VERSION ?= 1.3.0
 # Use deploy/examples/kind-single.yaml on hosts where the inotify limits cannot be raised.
 KIND_CONFIG ?= deploy/examples/kind.yaml
 # Always target the kind cluster, never whatever context happens to be current (it may be a real cluster).
@@ -51,7 +53,7 @@ images: ## Build both container images
 	docker build -t $(WEB_IMAGE):$(VERSION) frontend
 
 ## ---- local cluster (kind) ----
-.PHONY: kind-check kind-up kind-load kind-install kind-down
+.PHONY: kind-check kind-up kind-operators kind-load kind-install kind-down
 # Every kind node shares the host's per-user inotify limit. When it runs out, kubelet dies with
 # "inotify_init: too many open files" and kind only reports a timeout after four minutes.
 kind-check:
@@ -64,10 +66,16 @@ kind-check:
 	  exit 1; \
 	fi
 
-kind-up: kind-check ## Create a kind cluster with CloudNativePG installed
+kind-up: kind-check ## Create a kind cluster with the database operators installed
 	kind create cluster --name kubedb --config $(KIND_CONFIG)
+	$(MAKE) kind-operators
+
+kind-operators: ## Install or update the PostgreSQL and MySQL operators in kind
 	kubectl --context $(KIND_CONTEXT) apply --server-side -f https://raw.githubusercontent.com/cloudnative-pg/cloudnative-pg/$(CNPG_BRANCH)/releases/cnpg-$(CNPG_VERSION).yaml
 	kubectl --context $(KIND_CONTEXT) -n cnpg-system rollout status deploy/cnpg-controller-manager --timeout=180s
+	helm --kube-context $(KIND_CONTEXT) upgrade --install ps-operator ps-operator \
+	  --repo https://percona.github.io/percona-helm-charts/ --version $(PS_OPERATOR_VERSION) \
+	  -n percona-mysql --create-namespace --set watchAllNamespaces=true --set disableTelemetry=true --wait --timeout 5m
 
 kind-load: images ## Load locally built images into kind
 	kind load docker-image $(API_IMAGE):$(VERSION) $(WEB_IMAGE):$(VERSION) --name kubedb
@@ -75,7 +83,7 @@ kind-load: images ## Load locally built images into kind
 kind-install: kind-load ## Install the chart into kind with the local images
 	helm --kube-context $(KIND_CONTEXT) upgrade --install kubedb-manager $(CHART) -n kubedb-manager --create-namespace \
 	  --set api.image.tag=$(VERSION) --set web.image.tag=$(VERSION) \
-	  --set secureCookie=false --set 'managedNamespaces={databases}' \
+	  --set secureCookie=false --set 'managedNamespaces={databases}' --set mysqlOperator.namespace=percona-mysql \
 	  --wait --timeout 5m
 	# An uncommitted change keeps the same image tag, so restart the pods to pick up the new image.
 	kubectl --context $(KIND_CONTEXT) -n kubedb-manager rollout restart deploy/kubedb-manager-api deploy/kubedb-manager-web

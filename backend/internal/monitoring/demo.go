@@ -122,5 +122,10 @@ func (d Demo) Health(ctx context.Context, t Target) (map[string]float64, error) 
 	out[ConnectionRatio] = out[Connections] / 100 / float64(max(t.Instances, 1))
 	out[LongTransaction], out[LockWaits], out[WALPending] = 2, 0, 0
 	out[Uptime], out[XIDAge] = 9*86400, 42e6
+	if t.MySQL {
+		delete(out, LongTransaction)
+		delete(out, WALPending)
+		delete(out, XIDAge)
+	}
 	return out, nil
 }

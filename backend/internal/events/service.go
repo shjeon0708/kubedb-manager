@@ -11,6 +11,7 @@ import (
 
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/runtime/schema"
 
 	"github.com/shjeon0708/kubedb-manager/backend/internal/apperr"
 	"github.com/shjeon0708/kubedb-manager/backend/internal/kube"
@@ -89,13 +90,15 @@ func (s *Service) List(ctx context.Context, f Filter) ([]Event, error) {
 }
 
 func (s *Service) databaseNames(ctx context.Context, ns string) []string {
-	list, err := s.kube.Dynamic.Resource(kube.CNPGCluster).Namespace(ns).List(ctx, metav1.ListOptions{})
-	if err != nil {
-		return nil
-	}
-	names := make([]string, 0, len(list.Items))
-	for _, it := range list.Items {
-		names = append(names, it.GetName())
+	names := []string{}
+	for _, gvr := range []schema.GroupVersionResource{kube.CNPGCluster, kube.PerconaMySQL} {
+		list, err := s.kube.Dynamic.Resource(gvr).Namespace(ns).List(ctx, metav1.ListOptions{})
+		if err != nil {
+			continue // that operator is not installed
+		}
+		for _, it := range list.Items {
+			names = append(names, it.GetName())
+		}
 	}
 	// Longest first so "prod-replica" wins over "prod" when matching prefixes.
 	sort.Slice(names, func(i, j int) bool { return len(names[i]) > len(names[j]) })
@@ -121,13 +124,17 @@ func convert(e corev1.Event, dbs []string) Event {
 }
 
 // databaseOf maps an event's object to the database it belongs to. CloudNativePG names
-// pods, PVCs, services and jobs "<cluster>-<suffix>".
+// pods, PVCs, services and jobs "<cluster>-<suffix>"; the MySQL operator also puts "datadir-" before PVC names.
 func databaseOf(ref corev1.ObjectReference, dbs []string) string {
-	if ref.Kind == "Cluster" {
+	if ref.Kind == "Cluster" || ref.Kind == "PerconaServerMySQL" {
 		return ref.Name
 	}
+	name := ref.Name
+	if ref.Kind == "PersistentVolumeClaim" {
+		name = strings.TrimPrefix(name, "datadir-")
+	}
 	for _, db := range dbs {
-		if ref.Name == db || strings.HasPrefix(ref.Name, db+"-") {
+		if name == db || strings.HasPrefix(name, db+"-") {
 			return db
 		}
 	}
@@ -161,8 +168,8 @@ func contains(sub string) func(corev1.Event) bool {
 
 var rules = []rule{
 	{contains("oomkill"), "Resources", status.Failed,
-		"The PostgreSQL container used more memory than its limit.",
-		"Raise the memory limit, or lower shared_buffers / work_mem."},
+		"The database container used more memory than its limit.",
+		"Raise the memory limit, or lower shared_buffers / work_mem (PostgreSQL) or innodb_buffer_pool_size (MySQL)."},
 	{contains("failover"), "Failover", status.Degraded,
 		"The primary stopped responding and a replica is being promoted.",
 		"Check why the old primary failed (node, OOM, eviction) and confirm the new primary is serving writes."},
@@ -183,7 +190,7 @@ var rules = []rule{
 		"Read the previous container logs: kubectl logs <pod> --previous."},
 	{reason("Unhealthy"), "Pod", status.Warning,
 		"Readiness or liveness probes are failing.",
-		"The instance may be overloaded, recovering WAL or unable to reach the primary."},
+		"The instance may be overloaded, recovering or unable to reach the primary."},
 	{reason("Evicted"), "Pod", status.Warning,
 		"The node evicted the pod under resource pressure.",
 		"Check node memory and disk pressure on the Clusters page."},

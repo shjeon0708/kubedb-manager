@@ -91,9 +91,10 @@ export interface DatabaseDetail extends Database {
 }
 
 export interface CreateDatabaseRequest {
+  engine: string;
   name: string;
   namespace: string;
-  version: number;
+  version: string;
   instances: number;
   resources: Resources;
   storage: StorageSpec;
@@ -127,6 +128,7 @@ export interface KubeEvent {
 }
 
 export interface Operator {
+  engine: string;
   name: string;
   installed: boolean;
   version?: string;
@@ -144,6 +146,7 @@ export interface ClusterSummary {
   nodeCount: number;
   readyNodes: number;
   operator: Operator;
+  operators: Operator[];
 }
 
 export interface Node {
@@ -229,8 +232,7 @@ export interface SystemInfo {
   version: string;
   demo: boolean;
   monitoring: string;
-  engines: string[];
-  postgresVersions: number[];
+  engines: { id: string; label: string; versions: string[]; minMemory?: string }[];
   backupSchedules: Record<string, string>;
   replicationLagSec: { warning: number; degraded: number };
 }
@@ -284,6 +286,8 @@ export interface AlertMetric {
   max?: number;
   options?: { value: number; label: string }[];
   needsMetrics: boolean;
+  /** Set when only this engine reports the value. */
+  engine?: string;
 }
 
 export interface AlertChannelType {
