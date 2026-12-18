@@ -32,8 +32,10 @@ func (p *Prometheus) Name() string { return "prometheus" }
 // exporter metrics carry the instance pod name in the "pod" label when scraped
 // through a PodMonitor; container and volume metrics come from the kubelet.
 func Queries(t Target) map[string]string {
-	sel := fmt.Sprintf(`namespace=%q,pod=~%q`, t.Namespace, podRegex(t.Name))
-	pvc := fmt.Sprintf(`namespace=%q,persistentvolumeclaim=~%q`, t.Namespace, podRegex(t.Name))
+	sel, pvc := t.selectors()
+	if t.MySQL {
+		return mysqlQueries(sel, pvc)
+	}
 	return map[string]string{
 		CPU:    fmt.Sprintf(`sum(rate(container_cpu_usage_seconds_total{%s,container="postgres"}[2m]))`, sel),
 		Memory: fmt.Sprintf(`sum(container_memory_working_set_bytes{%s,container="postgres"})`, sel),
@@ -50,7 +52,10 @@ func Queries(t Target) map[string]string {
 
 // healthQueries returns the PromQL of the values used only by alert rules.
 func healthQueries(t Target) map[string]string {
-	sel := fmt.Sprintf(`namespace=%q,pod=~%q`, t.Namespace, podRegex(t.Name))
+	sel, _ := t.selectors()
+	if t.MySQL {
+		return mysqlHealthQueries(sel)
+	}
 	return map[string]string{
 		ConnectionRatio: fmt.Sprintf(`max(sum by (pod) (cnpg_backends_total{%[1]s,usename!="streaming_replica"}) / on (pod) max by (pod) (cnpg_pg_settings_setting{%[1]s,name="max_connections"}))`, sel),
 		LongTransaction: fmt.Sprintf(`max(cnpg_backends_max_tx_duration_seconds{%s,usename!="streaming_replica"})`, sel),
@@ -191,7 +196,13 @@ func (p *Prometheus) ReplicationLag(ctx context.Context, targets []Target) (map[
 			nss = append(nss, regexpQuote(t.Namespace))
 		}
 	}
-	q := fmt.Sprintf(`max by (namespace, pod) (cnpg_pg_replication_lag{namespace=~%q})`, strings.Join(nss, "|"))
+	ns := fmt.Sprintf("namespace=~%q", strings.Join(nss, "|"))
+	// The two sides never share a pod, so "or" simply joins them.
+	q := fmt.Sprintf(`max by (namespace, pod) (cnpg_pg_replication_lag{%s}) or %s`, ns, mysqlLag(ns))
+	isMySQL := map[string]bool{}
+	for _, t := range targets {
+		isMySQL[t.Namespace+"/"+t.Name] = t.MySQL
+	}
 	res, err := p.query(ctx, "/api/v1/query", url.Values{"query": {q}})
 	if err != nil {
 		return nil, err
@@ -202,13 +213,16 @@ func (p *Prometheus) ReplicationLag(ctx context.Context, targets []Target) (map[
 		if !ok {
 			continue
 		}
-		// Instance pods are "<cluster>-<n>".
+		// Instance pods are "<cluster>-<n>", or "<cluster>-mysql-<n>" for MySQL.
 		pod := r.Metric["pod"]
 		i := strings.LastIndex(pod, "-")
 		if i <= 0 {
 			continue
 		}
 		key := r.Metric["namespace"] + "/" + pod[:i]
+		if name, ok := strings.CutSuffix(key, "-mysql"); ok && isMySQL[name] {
+			key = name
+		}
 		if pt.V > out[key] {
 			out[key] = pt.V
 		}

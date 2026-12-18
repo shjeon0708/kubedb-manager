@@ -60,6 +60,9 @@ rules:
   - apiGroups: ["postgresql.cnpg.io"]
     resources: ["clusters", "backups", "scheduledbackups"]
     verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
+  - apiGroups: ["ps.percona.com"]
+    resources: ["perconaservermysqls"]
+    verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
   - apiGroups: [""]
     resources: ["secrets"]
     verbs: ["get", "create", "patch", "delete"]
@@ -82,14 +85,15 @@ subjects:
     name: {{ $fullname }}-api
     namespace: {{ $.Release.Namespace }}
 {{- end }}
+{{- range compact (uniq (list .Values.operator.namespace .Values.mysqlOperator.namespace)) }}
 ---
 # Read the operator Deployment to report its health.
 apiVersion: rbac.authorization.k8s.io/v1
 kind: Role
 metadata:
   name: {{ $fullname }}-operator-reader
-  namespace: {{ .Values.operator.namespace }}
-  labels: {{- include "kdm.labels" . | nindent 4 }}
+  namespace: {{ . }}
+  labels: {{- include "kdm.labels" $ | nindent 4 }}
 rules:
   - apiGroups: ["apps"]
     resources: ["deployments"]
@@ -99,8 +103,8 @@ apiVersion: rbac.authorization.k8s.io/v1
 kind: RoleBinding
 metadata:
   name: {{ $fullname }}-operator-reader
-  namespace: {{ .Values.operator.namespace }}
-  labels: {{- include "kdm.labels" . | nindent 4 }}
+  namespace: {{ . }}
+  labels: {{- include "kdm.labels" $ | nindent 4 }}
 roleRef:
   apiGroup: rbac.authorization.k8s.io
   kind: Role
@@ -108,4 +112,5 @@ roleRef:
 subjects:
   - kind: ServiceAccount
     name: {{ $fullname }}-api
-    namespace: {{ .Release.Namespace }}
+    namespace: {{ $.Release.Namespace }}
+{{- end }}

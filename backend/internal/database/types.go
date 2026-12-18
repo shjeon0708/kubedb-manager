@@ -1,22 +1,41 @@
-// Package database turns user-level PostgreSQL requests into CloudNativePG resources
-// and turns CloudNativePG status back into the manager's database model.
+// Package database turns user-level requests into custom resources of a database operator
+// (CloudNativePG for PostgreSQL, Percona for MySQL) and turns their status back into the
+// manager's database model.
 //
-// The manager never creates PostgreSQL pods itself: it writes a Cluster custom
-// resource and the operator does the rest. The Kubernetes objects stay the source
+// The manager never creates database pods itself: it writes one custom resource and the
+// operator does the rest. The Kubernetes objects stay the source
 // of truth; nothing here is cached or copied into the metadata store.
 package database
 
 import (
+	"bytes"
+	"encoding/json"
 	"time"
 
 	"github.com/shjeon0708/kubedb-manager/backend/internal/status"
 )
 
-// Engine identifiers. Only PostgreSQL (CloudNativePG) is supported in v0.1.
-const EnginePostgreSQL = "postgresql"
+// Engine identifiers.
+const (
+	EnginePostgreSQL = "postgresql"
+	EngineMySQL      = "mysql"
+)
 
-// SupportedVersions are the PostgreSQL major versions offered in the create wizard.
-var SupportedVersions = []int{15, 16, 17}
+// Version is an engine version such as "16" or "8.4". JSON numbers are accepted as well.
+type Version string
+
+// UnmarshalJSON reads a string or a number.
+func (v *Version) UnmarshalJSON(b []byte) error {
+	if !bytes.HasPrefix(b, []byte(`"`)) {
+		var n json.Number
+		if err := json.Unmarshal(b, &n); err != nil {
+			return err
+		}
+		*v = Version(n)
+		return nil
+	}
+	return json.Unmarshal(b, (*string)(v))
+}
 
 // DefaultImageRepo is the CloudNativePG PostgreSQL operand image repository.
 const DefaultImageRepo = "ghcr.io/cloudnative-pg/postgresql"
@@ -47,9 +66,11 @@ type BackupSettings struct {
 
 // CreateRequest is the body of POST /api/v1/databases: what the create wizard collects.
 type CreateRequest struct {
+	// Engine is postgresql (default) or mysql.
+	Engine    string         `json:"engine"`
 	Name      string         `json:"name"`
 	Namespace string         `json:"namespace"`
-	Version   int            `json:"version"`
+	Version   Version        `json:"version"`
 	Instances int            `json:"instances"`
 	Resources Resources      `json:"resources"`
 	Storage   Storage        `json:"storage"`
@@ -85,7 +106,7 @@ type Database struct {
 	CurrentPrimary string        `json:"currentPrimary,omitempty"`
 	Resources      Resources     `json:"resources"`
 	Storage        Storage       `json:"storage"`
-	// Parameters are the PostgreSQL settings changed from their defaults.
+	// Parameters are the engine settings changed from their defaults.
 	Parameters map[string]string `json:"parameters"`
 	Connection Connection        `json:"connection"`
 	Backup     *BackupSettings   `json:"backup,omitempty"`
@@ -93,7 +114,7 @@ type Database struct {
 	CreatedAt  time.Time         `json:"createdAt"`
 }
 
-// Instance is one PostgreSQL pod with its volume.
+// Instance is one database pod with its volume.
 type Instance struct {
 	Name            string        `json:"name"`
 	Role            string        `json:"role"` // primary or replica
@@ -119,7 +140,7 @@ type Diagnosis struct {
 	Action   string        `json:"action"`
 }
 
-// Condition mirrors a Kubernetes status condition of the Cluster resource.
+// Condition mirrors a Kubernetes status condition of the database resource.
 type Condition struct {
 	Type               string    `json:"type"`
 	Status             string    `json:"status"`

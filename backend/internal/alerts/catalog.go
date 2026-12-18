@@ -44,6 +44,8 @@ type Metric struct {
 	Options     []Option `json:"options,omitempty"`
 	// NeedsMetrics is true when the value comes from Prometheus rather than Kubernetes.
 	NeedsMetrics bool `json:"needsMetrics"`
+	// Engine is set when only that engine reports the value.
+	Engine string `json:"engine,omitempty"`
 }
 
 func upTo(v float64) *float64 { return &v }
@@ -68,8 +70,8 @@ var Metrics = []Metric{
 	{Key: Connections, Label: "Number of connections", Group: "Workload", Unit: "connections", Operator: ">", Threshold: 100, ForMinutes: 5, NeedsMetrics: true,
 		Description: "Open connections, all instances together"},
 	{Key: TPS, Label: "Transactions per second", Group: "Workload", Unit: "tps", Operator: ">", Threshold: 1000, ForMinutes: 5, NeedsMetrics: true,
-		Description: "Use < to learn that traffic stopped"},
-	{Key: LongTransaction, Label: "Longest transaction", Group: "Workload", Unit: "seconds", Operator: ">", Threshold: 300, ForMinutes: 1, NeedsMetrics: true,
+		Description: "Queries per second for MySQL. Use < to learn that traffic stopped"},
+	{Key: LongTransaction, Label: "Longest transaction", Group: "Workload", Unit: "seconds", Operator: ">", Threshold: 300, ForMinutes: 1, NeedsMetrics: true, Engine: "postgresql",
 		Description: "How long the oldest open transaction has been running"},
 	{Key: LockWaits, Label: "Sessions waiting for a lock", Group: "Workload", Unit: "sessions", Operator: ">", Threshold: 5, ForMinutes: 2, NeedsMetrics: true,
 		Description: "Queries blocked by other queries"},
@@ -77,11 +79,11 @@ var Metrics = []Metric{
 		Description: "Reads served from memory. No value while the database is idle"},
 	{Key: ReplicationLag, Label: "Replication lag", Group: "Replication", Unit: "seconds", Operator: ">", Threshold: 10, ForMinutes: 2, NeedsMetrics: true,
 		Description: "Delay of the slowest replica"},
-	{Key: WALRateMB, Label: "WAL generation", Group: "Replication", Unit: "MB/s", Operator: ">", Threshold: 50, ForMinutes: 10, NeedsMetrics: true,
-		Description: "Write volume sent to replicas"},
-	{Key: WALPending, Label: "WAL files waiting to be archived", Group: "Replication", Unit: "files", Operator: ">", Threshold: 20, ForMinutes: 10, NeedsMetrics: true,
+	{Key: WALRateMB, Label: "WAL / redo log generation", Group: "Replication", Unit: "MB/s", Operator: ">", Threshold: 50, ForMinutes: 10, NeedsMetrics: true,
+		Description: "Write volume of the transaction log"},
+	{Key: WALPending, Label: "WAL files waiting to be archived", Group: "Replication", Unit: "files", Operator: ">", Threshold: 20, ForMinutes: 10, NeedsMetrics: true, Engine: "postgresql",
 		Description: "A growing number means archiving is failing and can fill the disk"},
-	{Key: XIDAge, Label: "Transaction ID age", Group: "Maintenance", Unit: "million", Operator: ">", Threshold: 1000, ForMinutes: 60, NeedsMetrics: true,
+	{Key: XIDAge, Label: "Transaction ID age", Group: "Maintenance", Unit: "million", Operator: ">", Threshold: 1000, ForMinutes: 60, NeedsMetrics: true, Engine: "postgresql",
 		Description: "PostgreSQL stops accepting writes near 2,000 million. Vacuum lowers it"},
 }
 

@@ -23,7 +23,7 @@ func SuperuserSecretName(name string) string { return name + "-superuser" }
 func AppSecretName(name string) string       { return name + "-app" }
 
 // ImageFor returns the operand image of a PostgreSQL major version.
-func ImageFor(version int) string { return fmt.Sprintf("%s:%d", DefaultImageRepo, version) }
+func ImageFor(version Version) string { return fmt.Sprintf("%s:%s", DefaultImageRepo, version) }
 
 // BuildCluster translates a validated request into a CloudNativePG Cluster resource.
 func BuildCluster(r *CreateRequest) *unstructured.Unstructured {
@@ -104,8 +104,8 @@ func BuildScheduledBackup(r *CreateRequest) *unstructured.Unstructured {
 	}}
 }
 
-// Summarize converts a Cluster resource into the manager's Database model.
-func Summarize(obj *unstructured.Unstructured, now time.Time) Database {
+// summarizePostgres converts a Cluster resource into the manager's Database model.
+func summarizePostgres(obj *unstructured.Unstructured, now time.Time) Database {
 	name, ns := obj.GetName(), obj.GetNamespace()
 	image := str(obj.Object, "spec", "imageName")
 	instances := int(num(obj.Object, "spec", "instances"))
@@ -142,7 +142,7 @@ func Summarize(obj *unstructured.Unstructured, now time.Time) Database {
 			Size:         str(obj.Object, "spec", "storage", "size"),
 			StorageClass: str(obj.Object, "spec", "storage", "storageClass"),
 		},
-		Parameters: parameters(obj),
+		Parameters: postgresParameters(obj),
 		Connection: Connection{
 			ReadWriteService: fmt.Sprintf("%s-rw.%s.svc", name, ns),
 			ReadOnlyService:  fmt.Sprintf("%s-ro.%s.svc", name, ns),
@@ -253,4 +253,23 @@ func num(obj map[string]any, path ...string) int64 {
 		return int64(t)
 	}
 	return 0
+}
+
+// postgresParameters returns the editable settings that are set on a Cluster.
+func postgresParameters(obj *unstructured.Unstructured) map[string]string {
+	out := map[string]string{}
+	for k := range postgres.parameters {
+		if v := str(obj.Object, "spec", "postgresql", "parameters", k); v != "" {
+			out[k] = v
+		}
+	}
+	return out
+}
+
+func setPostgresParameter(obj *unstructured.Unstructured, key, value string) error {
+	if value == "" {
+		unstructured.RemoveNestedField(obj.Object, "spec", "postgresql", "parameters", key)
+		return nil
+	}
+	return unstructured.SetNestedField(obj.Object, value, "spec", "postgresql", "parameters", key)
 }

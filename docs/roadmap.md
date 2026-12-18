@@ -7,7 +7,7 @@
 | 3. 운영 | 5–6주 | 진단, 이벤트 피드, Prometheus 지표, Overview | ✅ (기본) |
 | 3+. 운영 확장 | | 스케일(인스턴스 수·스토리지 확장)과 PostgreSQL 파라미터 편집 ✅, switchover, 재시작 | ⏳ |
 | 3++. 모니터링·알람 | | Prometheus 함께 설치, 화면에서 정하는 알람 규칙과 전송 채널 | ✅ |
-| 3+++. MySQL | | MySQL Operator 연동으로 생성·수정·삭제·지표 | ⏳ |
+| 3+++. MySQL | | Percona Operator 연동으로 생성·수정·삭제·지표·알람 ✅, 백업(S3) ⏳ | ✅ (기본) |
 | 4. 백업·복구 | 7–8주 | Backup CR 목록·수동 백업, 오브젝트 스토리지(Barman Cloud plugin), 보관 기간 정리, **새 DB로 복구 마법사**, PITR | ⏳ |
 | 5. 안정성·보안 | 9–10주 | Metadata DB(감사 로그·사용자), OIDC, 역할(viewer/operator/admin), informer 캐시, envtest·kind E2E, Playwright | ⏳ |
 | 6. 공개 | 11–12주 | Helm 저장소(GitHub Pages), 이미지 서명, 문서 사이트, 데모 영상, v0.1.0 | ⏳ |

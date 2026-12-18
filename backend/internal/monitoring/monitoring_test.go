@@ -37,6 +37,22 @@ func TestQueriesAreScopedToTheDatabase(t *testing.T) {
 	}
 }
 
+func TestMySQLQueriesAreScopedToTheDatabase(t *testing.T) {
+	target := Target{Namespace: "prod", Name: "shop", MySQL: true}
+	for _, set := range []map[string]string{Queries(target), healthQueries(target)} {
+		for key, q := range set {
+			if !strings.Contains(q, `namespace="prod"`) || !strings.Contains(q, `shop-mysql-[0-9]+`) || strings.Contains(q, "cnpg_") {
+				t.Errorf("%s query: %s", key, q)
+			}
+		}
+	}
+	for _, key := range AllMetrics {
+		if Queries(target)[key] == "" {
+			t.Errorf("no MySQL query for %s", key)
+		}
+	}
+}
+
 func TestPrometheusReplicationLagFoldsPods(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		_ = r.ParseForm()
@@ -46,14 +62,15 @@ func TestPrometheusReplicationLagFoldsPods(t *testing.T) {
 		_, _ = w.Write([]byte(`{"status":"success","data":{"resultType":"vector","result":[
 			{"metric":{"namespace":"prod","pod":"orders-2"},"value":[1700000000,"1.5"]},
 			{"metric":{"namespace":"prod","pod":"orders-3"},"value":[1700000000,"12.25"]},
-			{"metric":{"namespace":"prod","pod":"billing-2"},"value":[1700000000,"0"]}]}}`))
+			{"metric":{"namespace":"prod","pod":"billing-2"},"value":[1700000000,"0"]},
+			{"metric":{"namespace":"prod","pod":"shop-mysql-1"},"value":[1700000000,"4"]}]}}`))
 	}))
 	defer srv.Close()
-	got, err := NewPrometheus(srv.URL).ReplicationLag(context.Background(), []Target{{Namespace: "prod", Name: "orders"}})
+	got, err := NewPrometheus(srv.URL).ReplicationLag(context.Background(), []Target{{Namespace: "prod", Name: "orders"}, {Namespace: "prod", Name: "shop", MySQL: true}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got["prod/orders"] != 12.25 || got["prod/billing"] != 0 {
+	if got["prod/orders"] != 12.25 || got["prod/billing"] != 0 || got["prod/shop"] != 4 {
 		t.Fatalf("lag = %v", got)
 	}
 }

@@ -6,6 +6,8 @@ import (
 	"errors"
 	"log/slog"
 	"sort"
+	"strconv"
+	"strings"
 	"time"
 
 	corev1 "k8s.io/api/core/v1"
@@ -23,7 +25,7 @@ import (
 // SecretGenerator returns a new random password. Replaced in tests.
 type SecretGenerator func() (string, error)
 
-// Service manages PostgreSQL databases through CloudNativePG.
+// Service manages databases through their operators.
 type Service struct {
 	kube       *kube.Clients
 	namespaces []string
@@ -57,12 +59,24 @@ func (s *Service) List(ctx context.Context, ns string) ([]Database, error) {
 	now := s.now()
 	out := []Database{}
 	for _, n := range targets {
-		list, err := s.kube.Dynamic.Resource(kube.CNPGCluster).Namespace(n).List(ctx, metav1.ListOptions{})
-		if err != nil {
-			return nil, kubeErr(err, "list databases")
+		var missing error
+		installed := 0
+		for _, e := range engines {
+			list, err := s.kube.Dynamic.Resource(e.gvr).Namespace(n).List(ctx, metav1.ListOptions{})
+			if notInstalled(err) {
+				missing = err // one operator is enough
+				continue
+			}
+			if err != nil {
+				return nil, kubeErr(err, "list databases")
+			}
+			installed++
+			for i := range list.Items {
+				out = append(out, Summarize(&list.Items[i], now))
+			}
 		}
-		for i := range list.Items {
-			out = append(out, Summarize(&list.Items[i], now))
+		if installed == 0 {
+			return nil, apperr.Wrap(apperr.Unavailable, missing, "No database operator is installed in this cluster")
 		}
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].ID < out[j].ID })
@@ -76,9 +90,12 @@ func (s *Service) Get(ctx context.Context, ns, name string) (*Detail, error) {
 		return nil, err
 	}
 	d := Summarize(obj, s.now())
-	instances, err := s.instances(ctx, ns, name, d.CurrentPrimary)
+	instances, err := s.instances(ctx, engineOf(obj), d)
 	if err != nil {
 		return nil, err
+	}
+	if d.CurrentPrimary == "" && len(instances) > 0 && instances[0].Role == "primary" {
+		d.CurrentPrimary = instances[0].Name // MySQL marks the primary on the pod only
 	}
 	// A pod-level problem makes a cluster the operator still calls healthy a Warning.
 	if d.Status == status.Healthy {
@@ -96,7 +113,7 @@ func (s *Service) Get(ctx context.Context, ns, name string) (*Detail, error) {
 	}, nil
 }
 
-// Manifest returns the Cluster resource as YAML, without server-side bookkeeping fields.
+// Manifest returns the custom resource as YAML, without server-side bookkeeping fields.
 func (s *Service) Manifest(ctx context.Context, ns, name string) ([]byte, error) {
 	obj, err := s.cluster(ctx, ns, name)
 	if err != nil {
@@ -107,29 +124,37 @@ func (s *Service) Manifest(ctx context.Context, ns, name string) ([]byte, error)
 	return yaml.Marshal(obj.Object)
 }
 
-// Preview returns the Cluster resource a create request would produce, without creating it.
+// Preview returns the custom resource a create request would produce, without creating it.
 func (s *Service) Preview(req CreateRequest) ([]byte, error) {
 	req.Defaults()
 	if err := req.Validate(s.allowed); err != nil {
 		return nil, err
 	}
-	return yaml.Marshal(BuildCluster(&req).Object)
+	return yaml.Marshal(Build(&req).Object)
 }
 
-// Create writes the credentials Secrets, the Cluster resource and, when asked, the ScheduledBackup.
-// If the Cluster cannot be created, the Secrets made by this call are removed again.
+// Create writes the credentials Secrets, the custom resource and, when asked, the ScheduledBackup.
+// If the resource cannot be created, the Secrets made by this call are removed again.
 func (s *Service) Create(ctx context.Context, req CreateRequest) (*Database, error) {
 	req.Defaults()
 	if err := req.Validate(s.allowed); err != nil {
 		return nil, err
 	}
 
-	clusters := s.kube.Dynamic.Resource(kube.CNPGCluster).Namespace(req.Namespace)
-	if _, err := clusters.Get(ctx, req.Name, metav1.GetOptions{}); err == nil {
-		return nil, apperr.New(apperr.Conflict, "A database named %s already exists in %s", req.Name, req.Namespace)
-	} else if !apierrors.IsNotFound(err) {
-		return nil, kubeErr(err, "check for an existing database")
+	eng := engineByID(req.Engine)
+	// A name is unique across engines: it identifies the database in URLs, alerts and Secrets.
+	for _, e := range engines {
+		_, err := s.kube.Dynamic.Resource(e.gvr).Namespace(req.Namespace).Get(ctx, req.Name, metav1.GetOptions{})
+		switch {
+		case err == nil:
+			return nil, apperr.New(apperr.Conflict, "A database named %s already exists in %s", req.Name, req.Namespace)
+		case notInstalled(err) && e == eng:
+			return nil, apperr.Wrap(apperr.Unavailable, err, "%s is not installed in this cluster", e.operator)
+		case !apierrors.IsNotFound(err):
+			return nil, kubeErr(err, "check for an existing database")
+		}
 	}
+	clusters := s.kube.Dynamic.Resource(eng.gvr).Namespace(req.Namespace)
 
 	secrets := s.kube.Core.CoreV1().Secrets(req.Namespace)
 	var created []string
@@ -142,10 +167,7 @@ func (s *Service) Create(ctx context.Context, req CreateRequest) (*Database, err
 		}
 	}
 
-	for _, sec := range []struct{ name, user string }{
-		{SuperuserSecretName(req.Name), "postgres"},
-		{AppSecretName(req.Name), req.Owner},
-	} {
+	for _, sec := range eng.secrets(req.Name, req.Owner) {
 		pw, err := s.password()
 		if err != nil {
 			rollback()
@@ -153,8 +175,8 @@ func (s *Service) Create(ctx context.Context, req CreateRequest) (*Database, err
 		}
 		_, err = secrets.Create(ctx, &corev1.Secret{
 			ObjectMeta: metav1.ObjectMeta{
-				Name: sec.name, Namespace: req.Namespace,
-				Labels: map[string]string{kube.LabelManagedBy: kube.ManagerName, kube.LabelCNPGCluster: req.Name},
+				Name: sec.secret, Namespace: req.Namespace,
+				Labels: map[string]string{kube.LabelManagedBy: kube.ManagerName, eng.clusterLabel: req.Name},
 			},
 			Type:       corev1.SecretTypeBasicAuth,
 			StringData: map[string]string{"username": sec.user, "password": pw},
@@ -162,14 +184,14 @@ func (s *Service) Create(ctx context.Context, req CreateRequest) (*Database, err
 		if err != nil {
 			rollback()
 			if apierrors.IsAlreadyExists(err) {
-				return nil, apperr.New(apperr.Conflict, "Secret %s already exists; choose another database name", sec.name)
+				return nil, apperr.New(apperr.Conflict, "Secret %s already exists; choose another database name", sec.secret)
 			}
 			return nil, kubeErr(err, "create credentials")
 		}
-		created = append(created, sec.name)
+		created = append(created, sec.secret)
 	}
 
-	obj, err := clusters.Create(ctx, BuildCluster(&req), metav1.CreateOptions{})
+	obj, err := clusters.Create(ctx, eng.build(&req), metav1.CreateOptions{})
 	if err != nil {
 		rollback()
 		if apierrors.IsAlreadyExists(err) {
@@ -178,7 +200,7 @@ func (s *Service) Create(ctx context.Context, req CreateRequest) (*Database, err
 		return nil, kubeErr(err, "create database")
 	}
 
-	// Make the Secrets children of the Cluster so Kubernetes garbage-collects them with it.
+	// Make the Secrets children of the resource so Kubernetes garbage-collects them with it.
 	owner := ownerRef(obj)
 	for _, n := range created {
 		patch := []byte(`{"metadata":{"ownerReferences":[` + owner + `]}}`)
@@ -215,12 +237,22 @@ func (s *Service) Delete(ctx context.Context, ns, name, confirm string) error {
 	if obj.GetLabels()[kube.LabelManagedBy] != kube.ManagerName {
 		return apperr.New(apperr.Forbidden, "%s was not created by KubeDB Manager and is read-only here", name)
 	}
-	if err := s.kube.Dynamic.Resource(kube.CNPGCluster).Namespace(ns).Delete(ctx, name, metav1.DeleteOptions{}); err != nil {
+	e := engineOf(obj)
+	if e == mysql {
+		// The operator leaves this generated Secret behind; tie it to the database so that it goes too.
+		patch := []byte(`{"metadata":{"ownerReferences":[` + ownerRef(obj) + `]}}`)
+		_, err := s.kube.Core.CoreV1().Secrets(ns).Patch(ctx, name+"-psuser-root", types.MergePatchType, patch, metav1.PatchOptions{})
+		if err != nil && !apierrors.IsNotFound(err) {
+			s.log.Warn("set secret owner", "namespace", ns, "database", name, "err", err)
+		}
+	}
+	if err := s.kube.Dynamic.Resource(e.gvr).Namespace(ns).Delete(ctx, name, metav1.DeleteOptions{}); err != nil {
 		return kubeErr(err, "delete database")
 	}
 	// Secrets carry an owner reference and are garbage-collected; this also covers
 	// Secrets made before owner references were set.
-	for _, n := range []string{SuperuserSecretName(name), AppSecretName(name)} {
+	for _, c := range e.secrets(name, "") {
+		n := c.secret
 		sec, err := s.kube.Core.CoreV1().Secrets(ns).Get(ctx, n, metav1.GetOptions{})
 		if err != nil || sec.Labels[kube.LabelManagedBy] != kube.ManagerName {
 			continue
@@ -236,11 +268,16 @@ func (s *Service) cluster(ctx context.Context, ns, name string) (*unstructured.U
 	if err := s.checkNamespace(ns); err != nil {
 		return nil, err
 	}
-	obj, err := s.kube.Dynamic.Resource(kube.CNPGCluster).Namespace(ns).Get(ctx, name, metav1.GetOptions{})
-	if err != nil {
-		return nil, kubeErr(err, "get database")
+	for _, e := range engines {
+		obj, err := s.kube.Dynamic.Resource(e.gvr).Namespace(ns).Get(ctx, name, metav1.GetOptions{})
+		if err == nil {
+			return obj, nil
+		}
+		if !apierrors.IsNotFound(err) {
+			return nil, kubeErr(err, "get database")
+		}
 	}
-	return obj, nil
+	return nil, apperr.New(apperr.NotFound, "Database not found")
 }
 
 // volumeBindGrace is how long a new volume may stay Pending before it counts as a failure.
@@ -251,8 +288,9 @@ func (s *Service) volumeStuck(pvc corev1.PersistentVolumeClaim) bool {
 	return pvc.Status.Phase == corev1.ClaimPending && s.now().Sub(pvc.CreationTimestamp.Time) > volumeBindGrace
 }
 
-func (s *Service) instances(ctx context.Context, ns, name, primary string) ([]Instance, error) {
-	sel := metav1.ListOptions{LabelSelector: kube.LabelCNPGCluster + "=" + name}
+func (s *Service) instances(ctx context.Context, e *engine, d Database) ([]Instance, error) {
+	ns, primary := d.Namespace, d.CurrentPrimary
+	sel := metav1.ListOptions{LabelSelector: e.clusterLabel + "=" + d.Name}
 	pods, err := s.kube.Core.CoreV1().Pods(ns).List(ctx, sel)
 	if err != nil {
 		return nil, kubeErr(err, "list pods")
@@ -277,9 +315,13 @@ func (s *Service) instances(ctx context.Context, ns, name, primary string) ([]In
 		if owner := metav1.GetControllerOf(&p); owner != nil && owner.Kind == "Job" {
 			continue
 		}
-		in := instanceFromPod(p, primary)
-		// CloudNativePG names each instance's data PVC after the pod.
-		if pvc, ok := pvcByName[p.Name]; ok {
+		// Other products use the same instance label for unrelated pods.
+		if e == mysql && p.Labels["app.kubernetes.io/component"] != "database" {
+			continue
+		}
+		in := instanceFromPod(p, e.container, primary)
+		// Both operators name each instance's data PVC after the pod.
+		if pvc, ok := pvcByName[e.pvcPrefix+p.Name]; ok {
 			in.PVC, in.PVCPhase = pvc.Name, string(pvc.Status.Phase)
 			if q, ok := pvc.Spec.Resources.Requests[corev1.ResourceStorage]; ok {
 				in.StorageSize = q.String()
@@ -293,10 +335,15 @@ func (s *Service) instances(ctx context.Context, ns, name, primary string) ([]In
 	}
 	// A PVC without a pod is an instance that could not be scheduled yet.
 	for _, pvc := range pvcs.Items {
-		if seen[pvc.Name] || pvc.Labels["cnpg.io/pvcRole"] == "PG_WAL" {
+		pod, ok := strings.CutPrefix(pvc.Name, e.pvcPrefix)
+		if !ok || seen[pod] || pvc.Labels["cnpg.io/pvcRole"] == "PG_WAL" {
 			continue
 		}
-		in := Instance{Name: pvc.Name, Role: "replica", Phase: "Pending", Status: status.Progressing,
+		// The MySQL operator keeps the volumes of removed instances until the database is deleted.
+		if e == mysql && ordinal(pod) >= d.Instances {
+			continue
+		}
+		in := Instance{Name: pod, Role: "replica", Phase: "Pending", Status: status.Progressing,
 			PVC: pvc.Name, PVCPhase: string(pvc.Status.Phase), CreatedAt: pvc.CreationTimestamp.Time}
 		if s.volumeStuck(pvc) {
 			in.Status = status.Failed
@@ -312,9 +359,15 @@ func (s *Service) instances(ctx context.Context, ns, name, primary string) ([]In
 	return out, nil
 }
 
-func instanceFromPod(p corev1.Pod, primary string) Instance {
+// ordinal returns the number at the end of a StatefulSet pod name.
+func ordinal(pod string) int {
+	n, _ := strconv.Atoi(pod[strings.LastIndex(pod, "-")+1:])
+	return n
+}
+
+func instanceFromPod(p corev1.Pod, container, primary string) Instance {
 	role := "replica"
-	if p.Name == primary || p.Labels[kube.LabelCNPGRole] == "primary" || p.Labels["role"] == "primary" {
+	if p.Name == primary || p.Labels[kube.LabelCNPGRole] == "primary" || p.Labels["role"] == "primary" || p.Labels[kube.LabelMySQLPrimary] == "true" {
 		role = "primary"
 	}
 	in := Instance{
@@ -327,7 +380,7 @@ func instanceFromPod(p corev1.Pod, primary string) Instance {
 		}
 	}
 	for _, cs := range p.Status.ContainerStatuses {
-		if cs.Name != "postgres" && len(p.Status.ContainerStatuses) > 1 {
+		if cs.Name != container && len(p.Status.ContainerStatuses) > 1 {
 			continue
 		}
 		in.Restarts = cs.RestartCount
@@ -360,16 +413,19 @@ func ownerRef(obj *unstructured.Unstructured) string {
 	return string(b)
 }
 
+// notInstalled reports whether the resource type itself is missing: the operator's CRDs are not
+// installed. Such a 404 names no object.
+func notInstalled(err error) bool {
+	var s apierrors.APIStatus
+	return apierrors.IsNotFound(err) && errors.As(err, &s) && (s.Status().Details == nil || s.Status().Details.Name == "")
+}
+
 // kubeErr maps a Kubernetes API error onto an application error.
 func kubeErr(err error, action string) error {
-	var apiStatus apierrors.APIStatus
 	switch {
+	case notInstalled(err):
+		return apperr.Wrap(apperr.Unavailable, err, "The database operator is not installed in this cluster")
 	case apierrors.IsNotFound(err):
-		// A 404 that names no object means the resource type itself is missing:
-		// the CloudNativePG CRDs are not installed.
-		if errors.As(err, &apiStatus) && (apiStatus.Status().Details == nil || apiStatus.Status().Details.Name == "") {
-			return apperr.Wrap(apperr.Unavailable, err, "CloudNativePG is not installed in this cluster")
-		}
 		return apperr.Wrap(apperr.NotFound, err, "Database not found")
 	case apierrors.IsAlreadyExists(err):
 		return apperr.Wrap(apperr.Conflict, err, "Resource already exists")

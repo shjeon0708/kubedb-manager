@@ -13,6 +13,7 @@ import { Input, Select } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Table, Td, Th, Tr } from "@/components/ui/table";
 import { api } from "@/lib/api";
+import { engineOf } from "@/lib/engines";
 import { parseQuantity, timeAgo } from "@/lib/format";
 import { STATUS_ORDER } from "@/lib/status";
 import type { Database as DB, Status } from "@/lib/types";
@@ -21,7 +22,7 @@ type SortKey = "name" | "version" | "instances" | "status" | "storage" | "create
 
 const sorters: Record<SortKey, (a: DB, b: DB) => number> = {
   name: (a, b) => a.name.localeCompare(b.name),
-  version: (a, b) => parseFloat(a.version) - parseFloat(b.version),
+  version: (a, b) => a.engine.localeCompare(b.engine) || parseFloat(a.version) - parseFloat(b.version),
   instances: (a, b) => a.instances - b.instances,
   status: (a, b) => STATUS_ORDER.indexOf(a.status) - STATUS_ORDER.indexOf(b.status),
   storage: (a, b) => parseQuantity(a.storage.size) - parseQuantity(b.storage.size),
@@ -62,7 +63,7 @@ export function DatabasesView() {
     <>
       <PageHeader
         title="Databases"
-        description={namespace ? `PostgreSQL clusters in namespace ${namespace}.` : "PostgreSQL clusters in all managed namespaces."}
+        description={namespace ? `Databases in namespace ${namespace}.` : "Databases in all managed namespaces."}
         actions={<Button asChild><Link href="/databases/new"><Plus /> Create database</Link></Button>}
       />
       {error && <ErrorState error={error} className="mb-4" />}
@@ -86,7 +87,7 @@ export function DatabasesView() {
             <EmptyState icon={Search} title="No databases match these filters" />
           ) : (
             <EmptyState icon={Database} title="No databases yet"
-              description="Create a PostgreSQL cluster. KubeDB Manager writes a CloudNativePG resource and the operator does the rest."
+              description="Create a PostgreSQL or MySQL database. KubeDB Manager writes one Kubernetes resource and the operator does the rest."
               action={<Button asChild><Link href="/databases/new"><Plus /> Create database</Link></Button>} />
           )
         ) : (
@@ -111,7 +112,7 @@ export function DatabasesView() {
                     {!d.managed && <span className="ml-2 rounded border border-border px-1.5 py-0.5 text-[10px] text-muted" title="Not created by KubeDB Manager; read-only">external</span>}
                   </Td>
                   <Td className="text-muted">{d.namespace}</Td>
-                  <Td><span className="rounded bg-surface-2 px-1.5 py-0.5 font-mono text-xs">PG {d.version}</span></Td>
+                  <Td><span className="rounded bg-surface-2 px-1.5 py-0.5 font-mono text-xs">{engineOf(d).short} {d.version}</span></Td>
                   <Td className="tabular-nums">{d.readyInstances}/{d.instances}</Td>
                   <Td><StatusBadge status={d.status} size="sm" /></Td>
                   <Td className="tabular-nums">{d.storage.size}<span className="text-xs text-subtle"> × {d.instances}</span></Td>

@@ -1,20 +1,21 @@
 "use client";
 import { Area, AreaChart, CartesianGrid, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { Card } from "@/components/ui/card";
-import { METRICS } from "@/lib/metrics";
+import { METRICS, metricLabel } from "@/lib/metrics";
 import type { MetricKey, Point } from "@/lib/types";
 
 /**
  * One metric, one series, one axis. Small multiples instead of dual axes;
  * no legend for a single series - the card title names it.
  */
-export function MetricChart({ metric, points, threshold, height = 180 }: {
+export function MetricChart({ metric, engine, points, threshold, height = 180 }: {
   metric: MetricKey;
+  engine?: string;
   points: Point[];
   threshold?: { value: number; label: string };
   height?: number;
 }) {
-  const meta = METRICS[metric];
+  const meta = { ...METRICS[metric], label: metricLabel(metric, engine) };
   const last = points.at(-1)?.v;
   const spanSec = points.length > 1 ? points[points.length - 1].t - points[0].t : 0;
   const tick = (t: number) =>

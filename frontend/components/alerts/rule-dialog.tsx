@@ -8,6 +8,7 @@ import { Field, Input, Select } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
 import { describeRule, formatMinutes } from "@/lib/alerts";
 import { api, ApiError } from "@/lib/api";
+import { engineOf } from "@/lib/engines";
 import type { AlertMetric, AlertRule, Alerts } from "@/lib/types";
 
 const FOR = [0, 1, 2, 5, 10, 15, 30, 60, 120, 360, 1440];
@@ -62,7 +63,7 @@ export function RuleDialog({ rule, data, onClose }: { rule: AlertRule; data: Ale
                 }}>
                   {groups.map((g) => (
                     <optgroup key={g} label={g}>
-                      {data.metrics.filter((m) => m.group === g).map((m) => <option key={m.key} value={m.key}>{m.label}</option>)}
+                      {data.metrics.filter((m) => m.group === g).map((m) => <option key={m.key} value={m.key}>{m.label}{m.engine ? ` (${engineOf({ engine: m.engine }).label} only)` : ""}</option>)}
                     </optgroup>
                   ))}
                 </Select>

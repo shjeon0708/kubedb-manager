@@ -155,8 +155,7 @@ func (s *Server) systemInfo(w http.ResponseWriter, _ *http.Request) {
 		"version":           s.version,
 		"demo":              s.cfg.Demo,
 		"monitoring":        s.metrics.Name(),
-		"engines":           []string{database.EnginePostgreSQL},
-		"postgresVersions":  database.SupportedVersions,
+		"engines":           database.Engines(),
 		"backupSchedules":   database.SchedulePresets,
 		"replicationLagSec": map[string]float64{"warning": database.LagWarning, "degraded": database.LagDegraded},
 	})
@@ -472,7 +471,7 @@ func (s *Server) overview(w http.ResponseWriter, r *http.Request) {
 func targetOf(d database.Database) monitoring.Target {
 	l := limitsOf(d)
 	return monitoring.Target{
-		Namespace: d.Namespace, Name: d.Name, Instances: d.Instances,
+		Namespace: d.Namespace, Name: d.Name, MySQL: d.Engine == database.EngineMySQL, Instances: d.Instances,
 		CPULimit: l[monitoring.CPU], MemoryLimit: l[monitoring.Memory], StorageSize: l[monitoring.Storage],
 	}
 }

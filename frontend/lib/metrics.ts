@@ -13,6 +13,13 @@ export const METRICS: Record<MetricKey, { label: string; unit: string; format: (
   walRate: { label: "WAL generation", unit: "B/s", format: (v) => `${formatBytes(v)}/s`, tick: formatBytes, category: "WAL" },
 };
 
+/** MySQL measures some values differently. */
+export const metricLabel = (metric: MetricKey, engine?: string): string => {
+  if (engine === "mysql" && metric === "tps") return "Queries / sec";
+  if (engine === "mysql" && metric === "walRate") return "Redo log generation";
+  return METRICS[metric].label;
+};
+
 export const METRIC_ORDER: MetricKey[] = ["cpu", "memory", "storage", "connections", "tps", "cacheHitRatio", "replicationLag", "walRate"];
 
 export const RANGES = [

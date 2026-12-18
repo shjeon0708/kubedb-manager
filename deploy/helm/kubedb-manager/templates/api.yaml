@@ -35,6 +35,8 @@ spec:
               value: {{ join "," .Values.managedNamespaces | quote }}
             - name: KDM_OPERATOR_NAMESPACE
               value: {{ .Values.operator.namespace | quote }}
+            - name: KDM_MYSQL_OPERATOR_NAMESPACE
+              value: {{ .Values.mysqlOperator.namespace | quote }}
             - name: KDM_ADMIN_USERNAME
               value: {{ .Values.auth.adminUsername | quote }}
             - name: KDM_SESSION_TTL_MINUTES

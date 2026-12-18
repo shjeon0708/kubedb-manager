@@ -15,6 +15,10 @@ func Diagnose(d Database, instances []Instance) []Diagnosis {
 		out = append(out, Diagnosis{Severity: sev, Code: code, Title: title, Detail: detail, Action: action})
 	}
 
+	label, limitAdvice := "PostgreSQL", "Raise the memory limit or lower shared_buffers and work_mem so PostgreSQL fits inside the limit."
+	if d.Engine == EngineMySQL {
+		label, limitAdvice = "MySQL", "Raise the memory limit or lower innodb_buffer_pool_size so MySQL fits inside the limit."
+	}
 	phase := strings.ToLower(d.Phase)
 	switch {
 	case strings.Contains(phase, "failing over"):
@@ -27,11 +31,11 @@ func Diagnose(d Database, instances []Instance) []Diagnosis {
 			"No action needed unless it lasts more than a few minutes.")
 	}
 
-	if d.Status == status.Warning || d.Status == status.Failed {
+	if d.Status == status.Warning || d.Status == status.Degraded || d.Status == status.Failed {
 		if missing := d.Instances - d.ReadyInstances; missing > 0 {
 			add(d.Status, "InstancesNotReady",
 				fmt.Sprintf("%d of %d instances not ready", missing, d.Instances),
-				"Some PostgreSQL instances are not accepting connections. High availability is reduced until they recover.",
+				"Some "+label+" instances are not accepting connections. High availability is reduced until they recover.",
 				"Open the Instances tab to see which pod is not ready, then check its events and logs.")
 		}
 	}
@@ -45,7 +49,7 @@ func Diagnose(d Database, instances []Instance) []Diagnosis {
 		if in.LastTermination == "OOMKilled" {
 			add(status.Warning, "OOMKilled", in.Name+" was OOMKilled",
 				"The container exceeded its memory limit and was killed by the kernel.",
-				"Raise the memory limit or lower shared_buffers and work_mem so PostgreSQL fits inside the limit.")
+				limitAdvice)
 		} else if in.Restarts >= 3 {
 			add(status.Warning, "FrequentRestarts", fmt.Sprintf("%s restarted %d times", in.Name, in.Restarts),
 				"Repeated restarts usually mean a crash loop, failed probes or resource pressure.",
@@ -55,7 +59,11 @@ func Diagnose(d Database, instances []Instance) []Diagnosis {
 	if d.Instances == 1 && d.Status == status.Healthy {
 		add(status.Warning, "SingleInstance", "No replica",
 			"This database runs a single instance. A node or pod failure means downtime and no automatic failover.",
-			"Use at least 2 instances (3 recommended) for production workloads.")
+			"Use 3 instances for production workloads.")
+	}
+	if d.Engine == EngineMySQL && d.PhaseReason != "" && d.Status != status.Healthy {
+		add(d.Status, "OperatorError", "The operator reports an error", d.PhaseReason,
+			"Check the Events tab and the logs of the Percona operator.")
 	}
 	return out
 }
@@ -77,11 +85,17 @@ func ApplyReplicationLag(d *Database, lag float64) *Diagnosis {
 		sev = status.Degraded
 	}
 	d.Status = status.Worst(d.Status, sev)
+	detail := "A replica is not keeping up with the primary's WAL. Reads from the -ro service may return stale data, and a failover now could lose recent transactions."
+	action := "Check the network between instances, the WAL receiver on the lagging replica and whether the replica has enough CPU and disk throughput."
+	if d.Engine == EngineMySQL {
+		detail = "A replica is applying transactions more slowly than the primary commits them. Reads from that replica return stale data."
+		action = "Check whether the replica has enough CPU and disk throughput, and split very large transactions."
+	}
 	return &Diagnosis{
 		Severity: sev,
 		Code:     "ReplicationLag",
 		Title:    fmt.Sprintf("Replication lag %.1f seconds", lag),
-		Detail:   "A replica is not keeping up with the primary's WAL. Reads from the -ro service may return stale data, and a failover now could lose recent transactions.",
-		Action:   "Check the network between instances, the WAL receiver on the lagging replica and whether the replica has enough CPU and disk throughput.",
+		Detail:   detail,
+		Action:   action,
 	}
 }

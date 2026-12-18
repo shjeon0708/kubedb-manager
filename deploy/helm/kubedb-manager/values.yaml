@@ -8,6 +8,10 @@ createNamespaces: true
 # -- Namespace where CloudNativePG runs (read-only access, to report operator health).
 operator:
   namespace: cnpg-system
+# -- Namespace where the Percona Operator for MySQL runs. Empty when you do not use MySQL, or to skip its health check.
+# The namespace must exist.
+mysqlOperator:
+  namespace: ""
 
 auth:
   adminUsername: admin
@@ -18,7 +22,7 @@ auth:
 
 monitoring:
   # -- Use your own Prometheus, e.g. http://prometheus-operated.monitoring:9090.
-  # It must scrape the CloudNativePG pods and the kubelet. When set, the bundled one is not installed.
+  # It must scrape the database pods (port "metrics") and the kubelet. When set, the bundled one is not installed.
   prometheusURL: ""
   # -- Small Prometheus installed next to the console, for metrics and alerts without extra setup.
   prometheus:
