@@ -8,7 +8,7 @@ const geistMono = Geist_Mono({ variable: "--font-geist-mono", subsets: ["latin"]
 
 export const metadata: Metadata = {
   title: { default: "KubeDB Manager", template: "%s · KubeDB Manager" },
-  description: "PostgreSQL management platform for Kubernetes",
+  description: "PostgreSQL and MySQL management platform for Kubernetes",
 };
 
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {

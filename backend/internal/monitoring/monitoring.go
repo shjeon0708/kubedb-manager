@@ -1,5 +1,5 @@
 // Package monitoring reads database metrics. The Prometheus provider queries the
-// metrics CloudNativePG and the kubelet expose; the demo provider generates
+// metrics CloudNativePG, the MySQL exporter and the kubelet expose; the demo provider generates
 // plausible series so the UI can be explored without a cluster.
 package monitoring
 
@@ -17,10 +17,10 @@ const (
 	Memory         = "memory"         // bytes
 	Storage        = "storage"        // bytes used
 	Connections    = "connections"    // active backends
-	TPS            = "tps"            // commits + rollbacks per second
+	TPS            = "tps"            // commits + rollbacks per second; queries per second for MySQL
 	CacheHitRatio  = "cacheHitRatio"  // 0..1
 	ReplicationLag = "replicationLag" // seconds, worst replica
-	WALRate        = "walRate"        // bytes per second
+	WALRate        = "walRate"        // bytes per second (redo log for MySQL)
 )
 
 // Values used only by alert rules, returned by Provider.Health next to the metrics above.
@@ -53,6 +53,7 @@ type Range struct {
 type Target struct {
 	Namespace string
 	Name      string
+	MySQL     bool
 	Instances int
 	// Totals across instances (cores, bytes). Used by the demo provider to stay within limits.
 	CPULimit, MemoryLimit, StorageSize float64
@@ -135,9 +136,17 @@ func (Disabled) Health(context.Context, Target) (map[string]float64, error) {
 	return nil, errDisabled
 }
 
-var errDisabled = apperr.New(apperr.Unavailable, "Monitoring is not configured. Set KDM_PROMETHEUS_URL to a Prometheus that scrapes CloudNativePG.")
+var errDisabled = apperr.New(apperr.Unavailable, "Monitoring is not configured. Set KDM_PROMETHEUS_URL to a Prometheus that scrapes the databases.")
 
-func podRegex(name string) string { return fmt.Sprintf("%s-[0-9]+", name) }
+func (t Target) selectors() (pods, volumes string) {
+	pod := t.Name + "-[0-9]+"
+	pvc := pod
+	if t.MySQL {
+		pod = t.Name + "-mysql-[0-9]+"
+		pvc = "datadir-" + pod
+	}
+	return fmt.Sprintf(`namespace=%q,pod=~%q`, t.Namespace, pod), fmt.Sprintf(`namespace=%q,persistentvolumeclaim=~%q`, t.Namespace, pvc)
+}
 
 // LagReader returns the worst replication lag (seconds) per database, keyed "<namespace>/<name>".
 // It is one query for all databases, so lists can be checked cheaply.

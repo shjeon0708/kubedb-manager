@@ -70,7 +70,7 @@ export function Sidebar() {
         <span className="font-semibold tracking-tight">KubeDB Manager</span>
       </Link>
       <SidebarNav />
-      <div className="border-t border-border px-5 py-3 text-xs text-subtle">PostgreSQL · CloudNativePG</div>
+      <div className="border-t border-border px-5 py-3 text-xs text-subtle">PostgreSQL · MySQL</div>
     </aside>
   );
 }

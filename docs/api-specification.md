@@ -21,7 +21,7 @@
 | 409 | conflict | 같은 이름의 DB/Secret 존재 |
 | 422 | invalid | 필드 검증 실패 (`fields` 포함) |
 | 502 | upstream | Kubernetes/Prometheus 오류 |
-| 503 | unavailable | CNPG 미설치, 모니터링 미설정 |
+| 503 | unavailable | DB Operator 미설치, 모니터링 미설정 |
 
 ## 엔드포인트
 
@@ -31,15 +31,15 @@
 | POST | `/auth/login` | - | 로그인. 5회 실패/분/주소 제한 |
 | POST | `/auth/logout` | - | 쿠키 삭제 |
 | GET | `/auth/me` | ✓ | 현재 사용자 |
-| GET | `/system/info` | - | 버전, 데모 여부, 모니터링 제공자, 지원 PG 버전, 백업 스케줄 프리셋, 지연 임계값 |
+| GET | `/system/info` | - | 버전, 데모 여부, 모니터링 제공자, 엔진별 지원 버전(`engines`), 백업 스케줄 프리셋, 지연 임계값 |
 | GET | `/overview` | ✓ | 요약 수치, 상태 분포, 주의 필요 DB+진단, 최근 DB, 최근 경고, DB별 사용률 |
 | GET | `/clusters` | ✓ | 연결된 클러스터 목록 (v0.1: `local` 하나) |
-| GET | `/clusters/{id}` | ✓ | 노드, StorageClass, 네임스페이스, Operator 상태 |
+| GET | `/clusters/{id}` | ✓ | 노드, StorageClass, 네임스페이스, Operator 상태(`operators`; `operator`는 CloudNativePG) |
 | GET | `/storageclasses` | ✓ | 생성 마법사용 |
 | GET | `/namespaces` | ✓ | 관리 네임스페이스 |
 | GET | `/databases?namespace=` | ✓ | DB 목록 (생략 시 전체 관리 네임스페이스) |
 | POST | `/databases` | ✓ | DB 생성 → 201 + `Location` |
-| POST | `/databases/preview` | ✓ | 생성 요청이 만들 Cluster YAML (생성하지 않음) |
+| POST | `/databases/preview` | ✓ | 생성 요청이 만들 리소스 YAML (생성하지 않음) |
 | GET | `/databases/{ns}/{name}` | ✓ | 상세: 인스턴스, 진단, 조건 |
 | PATCH | `/databases/{ns}/{name}` | ✓ | 변경할 값만 보낸다: `instances`, `resources`, `storageSize`(확장만), `parameters`(빈 문자열은 기본값으로 복귀) → 200. 동시에 바뀐 경우 409 |
 | GET | `/alerts` | ✓ | 활성 알람, 규칙, 채널(비밀 값은 `********`), 기록, 고를 수 있는 조건과 채널 종류 |
@@ -47,7 +47,7 @@
 | POST, PUT, DELETE | `/alerts/channels[/{id}]` | ✓ | 알람 채널 추가, 변경, 삭제. `********`를 그대로 보내면 저장된 값을 유지 |
 | POST | `/alerts/channels/{id}/test` | ✓ | 시험 메시지 전송 (본문 `{}`) |
 | DELETE | `/databases/{ns}/{name}` | ✓ | 본문 `{"confirm":"<name>"}` 필수 → 204 |
-| GET | `/databases/{ns}/{name}/manifest` | ✓ | Cluster 리소스 YAML (`managedFields` 제거) |
+| GET | `/databases/{ns}/{name}/manifest` | ✓ | Operator 리소스 YAML (`managedFields` 제거) |
 | GET | `/databases/{ns}/{name}/metrics?range=1h` | ✓ | `range`=15m/1h/6h/24h/7d 또는 `start`,`end`(RFC 3339, 최대 31일) |
 | GET | `/databases/{ns}/{name}/events` | ✓ | 해당 DB 이벤트 |
 | GET | `/events?namespace=&database=&type=&limit=` | ✓ | 이벤트 피드 (최신순, 최대 500) |
@@ -57,9 +57,10 @@
 ```json
 POST /api/v1/databases
 {
+  "engine": "postgresql",
   "name": "orders",
   "namespace": "production",
-  "version": 16,
+  "version": "16",
   "instances": 3,
   "resources": { "cpuRequest": "2", "cpuLimit": "2", "memoryRequest": "4Gi", "memoryLimit": "4Gi" },
   "storage": { "size": "50Gi", "storageClass": "longhorn" },
@@ -71,14 +72,16 @@ POST /api/v1/databases
 
 | 필드 | 규칙 | 기본값 |
 |---|---|---|
-| name | `^[a-z]([a-z0-9-]{0,38}[a-z0-9])?$` (CNPG 접미사 고려 40자) | 필수 |
+| engine | `postgresql`, `mysql` | postgresql |
+| name | `^[a-z]([a-z0-9-]{0,38}[a-z0-9])?$` (접미사 고려 40자), `-mysql`로 끝날 수 없음. 엔진이 달라도 네임스페이스 안에서 유일 | 필수 |
 | namespace | 관리 네임스페이스 중 하나 | 필수 |
-| version | 15, 16, 17 | 16 |
-| instances | 1–9 | 3 |
-| resources | Kubernetes 수량, limit ≥ request | 500m / 1Gi, limit = request |
-| storage.size | ≥ 1Gi | 10Gi |
+| version | PostgreSQL 15, 16, 17 / MySQL 8.4 (문자열 또는 숫자) | 16 / 8.4 |
+| instances | 1–9. MySQL은 홀수만 | 3 |
+| resources | Kubernetes 수량, limit ≥ request | 500m / 1Gi (MySQL은 2Gi, 최소 2Gi), limit = request |
+| storage.size | ≥ 1Gi (MySQL ≥ 2Gi) | 10Gi |
 | storage.storageClass | 비우면 클러스터 기본 | "" |
-| database, owner | 소문자 식별자, 예약어(postgres, template0/1, streaming_replica) 금지 | app |
+| database, owner | 소문자 식별자, 예약어(postgres, template0/1, streaming_replica; MySQL은 시스템 스키마와 root, monitor 등 Operator 계정) 금지 | app |
+| backup.enabled | MySQL은 아직 지원하지 않음 | false |
 | backup.schedule | hourly, daily, weekly 또는 6필드 cron | daily |
 | backup.retentionDays | 1–365 | 7 |
 
@@ -110,4 +113,4 @@ POST /api/v1/databases
   "current": { "cpu": 1.42, "replicationLag": 0.08 } }
 ```
 
-PromQL은 `backend/internal/monitoring/prometheus.go`의 `Queries`에 있다. CNPG exporter 지표는 PodMonitor로 수집되어 `pod` 라벨을 가진다고 가정한다.
+PromQL은 `backend/internal/monitoring/prometheus.go`(MySQL은 `mysql.go`)의 `Queries`에 있다. MySQL의 `tps`는 초당 쿼리 수, `walRate`는 redo log 기록량이다. CNPG exporter 지표는 PodMonitor로 수집되어 `pod` 라벨을 가진다고 가정한다.

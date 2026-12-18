@@ -46,16 +46,19 @@ func run(log *slog.Logger) error {
 	defer stop()
 
 	var (
-		clients    *kube.Clients
-		metrics    api.Metrics
-		operatorNS = envOr("KDM_OPERATOR_NAMESPACE", "cnpg-system")
+		clients   *kube.Clients
+		metrics   api.Metrics
+		operators = cluster.OperatorNamespaces{
+			PostgreSQL: envOr("KDM_OPERATOR_NAMESPACE", "cnpg-system"),
+			MySQL:      os.Getenv("KDM_MYSQL_OPERATOR_NAMESPACE"),
+		}
 	)
 	if cfg.Demo {
 		log.Warn("DEMO MODE: using in-memory fake Kubernetes clients. Login admin / demo (unless overridden).")
 		clients = demo.NewClients(time.Now())
 		go demo.Simulate(ctx, clients, cfg.Namespaces, log)
 		metrics = monitoring.Demo{Now: time.Now}
-		operatorNS = demo.OperatorNamespace
+		operators = demo.Operators
 	} else {
 		if clients, err = kube.NewFromEnvironment(); err != nil {
 			return err
@@ -79,7 +82,7 @@ func run(log *slog.Logger) error {
 		Version:    version,
 		Auth:       auth.New(cfg.AdminUsername, cfg.AdminPasswordHash, cfg.JWTSecret, cfg.SessionTTL),
 		Databases:  database.NewService(clients, cfg.Namespaces, cfg.NamespaceAllowed, randomPassword, log),
-		Clusters:   cluster.NewService(clients, cfg.Namespaces, operatorNS),
+		Clusters:   cluster.NewService(clients, cfg.Namespaces, operators),
 		Events:     events.NewService(clients, cfg.Namespaces, cfg.NamespaceAllowed),
 		Metrics:    metrics,
 		Audit:      audit.SlogLogger{L: log},

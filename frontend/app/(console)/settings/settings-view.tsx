@@ -32,9 +32,9 @@ export function SettingsView() {
           <CardBody>
             <KeyValue columns={2} items={[
               { label: "Connection", value: info?.demo ? "Demo (in-memory)" : "In-cluster ServiceAccount" },
-              { label: "Operator", value: "CloudNativePG" },
+              { label: "Operators", value: "CloudNativePG, Percona" },
               { label: "Managed namespaces", value: namespaces.join(", ") || "—" },
-              { label: "Engines", value: info?.engines.join(", ") ?? "—" },
+              { label: "Engines", value: info?.engines.map((e) => e.label).join(", ") ?? "—" },
             ]} />
           </CardBody>
         </Card>
@@ -53,7 +53,7 @@ export function SettingsView() {
           <CardBody>
             <KeyValue columns={2} items={[
               { label: "Version", value: info?.version ?? "—" },
-              { label: "PostgreSQL versions", value: info?.postgresVersions.join(", ") ?? "—" },
+              ...(info?.engines ?? []).map((e) => ({ label: `${e.label} versions`, value: e.versions.join(", ") })),
               { label: "Mode", value: info?.demo ? "Demo" : "Production" },
             ]} />
           </CardBody>

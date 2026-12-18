@@ -10,6 +10,7 @@ import { Card, CardBody, CardHeader } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Table, Td, Th, Tr } from "@/components/ui/table";
 import { api } from "@/lib/api";
+import { engineOf } from "@/lib/engines";
 import { formatBytes, formatCores, formatNumber, formatSeconds, timeAgo } from "@/lib/format";
 import { STATUS, STATUS_ORDER } from "@/lib/status";
 import type { Overview } from "@/lib/types";
@@ -22,7 +23,7 @@ export function OverviewView() {
     <>
       <PageHeader
         title="Overview"
-        description="Health of every PostgreSQL cluster managed by KubeDB Manager."
+        description="Health of every database managed by KubeDB Manager."
         actions={<Button asChild><Link href="/databases/new"><Plus /> Create database</Link></Button>}
       />
       {error && <ErrorState error={error} className="mb-6" />}
@@ -51,7 +52,7 @@ function OverviewBody({ data }: { data: Overview }) {
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <StatCard label="Kubernetes clusters" value={counts.clusters} icon={Server}
           sub={data.cluster ? <span className="inline-flex items-center gap-1.5"><StatusDot status={data.cluster.status} />{data.cluster.kubernetesVersion} · {data.cluster.readyNodes}/{data.cluster.nodeCount} nodes ready</span> : "Not connected"} />
-        <StatCard label="PostgreSQL clusters" value={counts.databases} icon={Database} sub={`${counts.instances} instances`} />
+        <StatCard label="Databases" value={counts.databases} icon={Database} sub={`${counts.instances} instances`} />
         <StatCard label="Healthy" value={counts.healthy} icon={HeartPulse} tone="text-st-healthy"
           sub={counts.databases ? `${Math.round((counts.healthy / counts.databases) * 100)}% of databases` : "—"} />
         <StatCard label="Needs attention" value={counts.attention} icon={TriangleAlert} tone={counts.attention ? "text-st-warning" : undefined}
@@ -70,7 +71,7 @@ function OverviewBody({ data }: { data: Overview }) {
                       <span className="font-medium">{d.name}</span>
                       <StatusBadge status={d.status} size="sm" />
                     </div>
-                    <p className="mt-1 text-xs text-muted">Namespace {d.namespace} · PG {d.version} · {d.readyInstances}/{d.instances} ready</p>
+                    <p className="mt-1 text-xs text-muted">Namespace {d.namespace} · {engineOf(d).label} {d.version} · {d.readyInstances}/{d.instances} ready</p>
                   </div>
                   <div className="min-w-0 flex-1">
                     <p className="text-sm font-medium">{dg.title}</p>
@@ -89,7 +90,7 @@ function OverviewBody({ data }: { data: Overview }) {
         <CardHeader title="Resource usage" description="Current usage against each database's total limits (all instances)." />
         {data.usage.length === 0 ? (
           <EmptyState icon={Boxes} title={data.monitoring === "disabled" ? "Monitoring is not configured" : "No usage data yet"}
-            description={data.monitoring === "disabled" ? "Set KDM_PROMETHEUS_URL to a Prometheus that scrapes CloudNativePG to see CPU, memory, connections and replication lag here." : undefined} />
+            description={data.monitoring === "disabled" ? "Set KDM_PROMETHEUS_URL to a Prometheus that scrapes the databases to see CPU, memory, connections and replication lag here." : undefined} />
         ) : (
           <Table>
             <thead>
@@ -134,7 +135,7 @@ function OverviewBody({ data }: { data: Overview }) {
                   <Link href={`/databases/${d.namespace}/${d.name}`} className="flex items-center justify-between gap-3 px-5 py-3 hover:bg-surface-2/50">
                     <div className="min-w-0">
                       <p className="truncate text-sm font-medium">{d.name}</p>
-                      <p className="text-xs text-muted">{d.namespace} · PG {d.version} · {d.instances} {d.instances === 1 ? "instance" : "instances"}</p>
+                      <p className="text-xs text-muted">{d.namespace} · {engineOf(d).label} {d.version} · {d.instances} {d.instances === 1 ? "instance" : "instances"}</p>
                     </div>
                     <div className="flex shrink-0 items-center gap-3">
                       <span className="text-xs text-subtle">{timeAgo(d.createdAt)}</span>

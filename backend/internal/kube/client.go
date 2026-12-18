@@ -18,6 +18,9 @@ var (
 	CNPGScheduledBackup = schema.GroupVersionResource{Group: "postgresql.cnpg.io", Version: "v1", Resource: "scheduledbackups"}
 )
 
+// PerconaMySQL is the MySQL cluster resource of the Percona Operator for MySQL.
+var PerconaMySQL = schema.GroupVersionResource{Group: "ps.percona.com", Version: "v1", Resource: "perconaservermysqls"}
+
 // Labels written on every resource the manager creates.
 const (
 	LabelManagedBy = "app.kubernetes.io/managed-by"
@@ -26,6 +29,10 @@ const (
 	LabelCNPGCluster = "cnpg.io/cluster"
 	// LabelCNPGRole marks pods as primary or replica.
 	LabelCNPGRole = "cnpg.io/instanceRole"
+	// LabelInstance holds the cluster name on the pods and PVCs of the Percona operator.
+	LabelInstance = "app.kubernetes.io/instance"
+	// LabelMySQLPrimary is "true" on the pod that accepts writes.
+	LabelMySQLPrimary = "mysql.percona.com/primary"
 )
 
 // Clients bundles the typed and dynamic clients.

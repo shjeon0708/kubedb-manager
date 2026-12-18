@@ -13,23 +13,18 @@ import { Card, CardBody, CardHeader } from "@/components/ui/card";
 import { Field, Input, Select } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
 import { api, ApiError } from "@/lib/api";
+import { ENGINES } from "@/lib/engines";
 import { formatBytes, parseQuantity } from "@/lib/format";
 import type { CreateDatabaseRequest } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
 const STEPS = [
-  { id: "basics", title: "Basics", description: "Name, namespace and version" },
+  { id: "basics", title: "Basics", description: "Engine, name and version" },
   { id: "instances", title: "Instances", description: "Topology and compute" },
   { id: "storage", title: "Storage", description: "Volume size and class" },
   { id: "backup", title: "Backup", description: "Schedule and retention" },
   { id: "review", title: "Review", description: "Confirm and create" },
 ] as const;
-
-const PRESETS = [
-  { id: "dev", label: "Development", instances: 1, cpu: "250m", mem: "512Mi", storage: "5Gi", note: "1 instance, no failover" },
-  { id: "standard", label: "Standard", instances: 2, cpu: "500m", mem: "1Gi", storage: "10Gi", note: "Primary + 1 replica" },
-  { id: "ha", label: "Production HA", instances: 3, cpu: "2", mem: "4Gi", storage: "50Gi", note: "Primary + 2 replicas" },
-];
 
 const NAME_RE = /^[a-z]([a-z0-9-]{0,38}[a-z0-9])?$/;
 const IDENT_RE = /^[a-z_][a-z0-9_]{0,62}$/;
@@ -38,21 +33,24 @@ type Errors = Record<string, string>;
 
 function validateStep(step: number, f: CreateDatabaseRequest): Errors {
   const e: Errors = {};
+  const engine = ENGINES[f.engine];
   if (step === 0) {
     if (!NAME_RE.test(f.name)) e.name = "1-40 lowercase letters, digits or hyphens, starting with a letter";
+    else if (f.name.endsWith("-mysql")) e.name = "Names ending in -mysql are reserved";
     if (!f.namespace) e.namespace = "Choose a namespace";
-    if (!IDENT_RE.test(f.database) || ["postgres", "template0", "template1"].includes(f.database)) e.database = "Lowercase identifier, not a reserved name";
-    if (!IDENT_RE.test(f.owner) || ["postgres", "streaming_replica"].includes(f.owner)) e.owner = "Lowercase identifier, not a reserved role";
+    if (!IDENT_RE.test(f.database) || engine.reservedDatabases.includes(f.database)) e.database = "Lowercase identifier, not a reserved name";
+    if (!IDENT_RE.test(f.owner) || engine.reservedUsers.includes(f.owner)) e.owner = "Lowercase identifier, not a reserved role";
   }
   if (step === 1) {
-    if (f.instances < 1 || f.instances > 9) e.instances = "Between 1 and 9";
+    if (!engine.counts.includes(f.instances)) e.instances = engine.countHint;
     const r = f.resources;
     if (parseQuantity(r.cpuRequest) <= 0) e["resources.cpuRequest"] = "Use a quantity such as 500m or 2";
     if (parseQuantity(r.cpuLimit) < parseQuantity(r.cpuRequest)) e["resources.cpuLimit"] = "Limit must be ≥ request";
-    if (parseQuantity(r.memoryRequest) <= 0) e["resources.memoryRequest"] = "Use a quantity such as 1Gi";
+    if (parseQuantity(r.memoryRequest) <= 0) e["resources.memoryRequest"] = "Use a quantity such as 2Gi";
+    else if (engine.minMemory && parseQuantity(r.memoryRequest) < parseQuantity(engine.minMemory)) e["resources.memoryRequest"] = `${engine.label} needs at least ${engine.minMemory}`;
     if (parseQuantity(r.memoryLimit) < parseQuantity(r.memoryRequest)) e["resources.memoryLimit"] = "Limit must be ≥ request";
   }
-  if (step === 2 && parseQuantity(f.storage.size) < 1024 ** 3) e["storage.size"] = "At least 1Gi";
+  if (step === 2 && parseQuantity(f.storage.size) < parseQuantity(engine.minStorage)) e["storage.size"] = `At least ${engine.minStorage}`;
   if (step === 3 && f.backup.enabled && (!f.backup.retentionDays || f.backup.retentionDays < 1 || f.backup.retentionDays > 365)) {
     e["backup.retentionDays"] = "Between 1 and 365 days";
   }
@@ -61,7 +59,7 @@ function validateStep(step: number, f: CreateDatabaseRequest): Errors {
 
 /** Maps a server field key to the wizard step that owns it. */
 function stepOf(field: string): number {
-  if (["name", "namespace", "version", "database", "owner"].includes(field)) return 0;
+  if (["engine", "name", "namespace", "version", "database", "owner"].includes(field)) return 0;
   if (field === "instances" || field.startsWith("resources")) return 1;
   if (field.startsWith("storage")) return 2;
   if (field.startsWith("backup")) return 3;
@@ -73,15 +71,17 @@ export function CreateWizard() {
   const qc = useQueryClient();
   const { namespace, namespaces } = useNamespace();
   const { data: info } = useQuery({ queryKey: ["system-info"], queryFn: api.systemInfo, staleTime: Infinity });
+  const { data: cluster } = useQuery({ queryKey: ["cluster", "local"], queryFn: () => api.cluster("local") });
   const { data: storageClasses = [] } = useQuery({ queryKey: ["storageclasses"], queryFn: api.storageClasses });
 
   const [step, setStep] = useState(0);
   const [errors, setErrors] = useState<Errors>({});
   const [preset, setPreset] = useState("standard");
   const [draft, setForm] = useState<CreateDatabaseRequest>({
+    engine: "postgresql",
     name: "",
     namespace: "",
-    version: 16,
+    version: "16",
     instances: 2,
     resources: { cpuRequest: "500m", cpuLimit: "500m", memoryRequest: "1Gi", memoryLimit: "1Gi" },
     storage: { size: "10Gi", storageClass: "" },
@@ -99,8 +99,12 @@ export function CreateWizard() {
   const set = <K extends keyof CreateDatabaseRequest>(k: K, v: CreateDatabaseRequest[K]) => setForm((f) => ({ ...f, [k]: v }));
   const setRes = (k: keyof CreateDatabaseRequest["resources"], v: string) => setForm((f) => ({ ...f, resources: { ...f.resources, [k]: v } }));
 
-  const applyPreset = (id: string) => {
-    const p = PRESETS.find((x) => x.id === id);
+  const engine = ENGINES[form.engine];
+  const versionsOf = (id: string) => info?.engines.find((e) => e.id === id)?.versions ?? [];
+  const installed = (id: string) => cluster?.operators.find((o) => o.engine === id)?.installed ?? true;
+
+  const applyPreset = (id: string, engineId = form.engine) => {
+    const p = ENGINES[engineId].presets.find((x) => x.id === id);
     if (!p) return;
     setPreset(id);
     setForm((f) => ({
@@ -108,6 +112,19 @@ export function CreateWizard() {
       instances: p.instances,
       resources: { cpuRequest: p.cpu, cpuLimit: p.cpu, memoryRequest: p.mem, memoryLimit: p.mem },
       storage: { ...f.storage, size: p.storage },
+    }));
+  };
+
+  const chooseEngine = (id: string) => {
+    if (id === form.engine) return;
+    const versions = versionsOf(id);
+    applyPreset("standard", id);
+    setErrors({});
+    setForm((f) => ({
+      ...f,
+      engine: id,
+      version: id === "postgresql" ? "16" : (versions[versions.length - 1] ?? ""),
+      backup: { ...f.backup, enabled: f.backup.enabled && ENGINES[id].backups },
     }));
   };
 
@@ -121,7 +138,7 @@ export function CreateWizard() {
   const create = useMutation({
     mutationFn: () => api.createDatabase(form),
     onSuccess: (d) => {
-      toast.success(`Creating ${d.name}`, { description: "CloudNativePG is provisioning the instances." });
+      toast.success(`Creating ${d.name}`, { description: `${engine.operator} is provisioning the instances.` });
       qc.invalidateQueries({ queryKey: ["databases"] });
       qc.invalidateQueries({ queryKey: ["overview"] });
       router.push(`/databases/${d.namespace}/${d.name}`);
@@ -151,8 +168,8 @@ export function CreateWizard() {
   return (
     <>
       <PageHeader
-        title="Create PostgreSQL database"
-        description="Answer a few questions. KubeDB Manager turns them into a CloudNativePG Cluster resource."
+        title="Create database"
+        description="Answer a few questions. KubeDB Manager turns them into the Kubernetes resource of the database operator."
         breadcrumbs={[{ label: "Databases", href: "/databases" }, { label: "Create" }]}
       />
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-[240px_1fr]">
@@ -185,7 +202,21 @@ export function CreateWizard() {
           <CardBody className="space-y-6">
             {step === 0 && (
               <div className="grid grid-cols-1 gap-5 md:grid-cols-2">
-                <Field label="Cluster name" htmlFor="name" error={errors.name} hint="Used for pods, services (<name>-rw, <name>-ro) and secrets.">
+                <div className="md:col-span-2">
+                  <p className="mb-2 text-sm font-medium">Engine</p>
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2" role="radiogroup" aria-label="Engine">
+                    {Object.entries(ENGINES).map(([id, e]) => (
+                      <button key={id} type="button" role="radio" aria-checked={form.engine === id} disabled={!installed(id)} onClick={() => chooseEngine(id)}
+                        className={cn("rounded-lg border p-3 text-left transition-colors disabled:cursor-not-allowed disabled:opacity-60",
+                          form.engine === id ? "border-brand bg-brand/5" : "border-border enabled:hover:border-border-strong")}>
+                        <p className="text-sm font-medium">{e.label}</p>
+                        <p className="mt-0.5 text-xs text-muted">{installed(id) ? `Runs on ${e.operator}` : `Install the ${e.operator} in this cluster first`}</p>
+                      </button>
+                    ))}
+                  </div>
+                  {errors.engine && <p role="alert" className="mt-1.5 text-xs text-st-failed">{errors.engine}</p>}
+                </div>
+                <Field label="Cluster name" htmlFor="name" error={errors.name} hint={`Applications connect to the Service ${engine.readWrite(form.name || "<name>")}.`}>
                   <Input id="name" value={form.name} onChange={(e) => set("name", e.target.value.toLowerCase())} placeholder="orders" aria-invalid={!!errors.name} autoFocus />
                 </Field>
                 <Field label="Namespace" htmlFor="namespace" error={errors.namespace} hint="Only namespaces managed by KubeDB Manager are listed.">
@@ -193,16 +224,16 @@ export function CreateWizard() {
                     {namespaces.map((n) => <option key={n} value={n}>{n}</option>)}
                   </Select>
                 </Field>
-                <Field label="PostgreSQL version" htmlFor="version" error={errors.version}>
-                  <Select id="version" value={form.version} onChange={(e) => set("version", Number(e.target.value))}>
-                    {(info?.postgresVersions ?? [15, 16, 17]).map((v) => <option key={v} value={v}>PostgreSQL {v}</option>)}
+                <Field label={`${engine.label} version`} htmlFor="version" error={errors.version}>
+                  <Select id="version" value={form.version} onChange={(e) => set("version", e.target.value)}>
+                    {(info ? versionsOf(form.engine) : [form.version]).map((v) => <option key={v} value={v}>{engine.label} {v}</option>)}
                   </Select>
                 </Field>
                 <div />
                 <Field label="Database name" htmlFor="database" error={errors.database} hint="Created at bootstrap.">
                   <Input id="database" value={form.database} onChange={(e) => set("database", e.target.value)} aria-invalid={!!errors.database} />
                 </Field>
-                <Field label="Owner role" htmlFor="owner" error={errors.owner} hint="Application user; its password is generated and stored in a Secret.">
+                <Field label={form.engine === "mysql" ? "User" : "Owner role"} htmlFor="owner" error={errors.owner} hint="Application user; its password is generated and stored in a Secret.">
                   <Input id="owner" value={form.owner} onChange={(e) => set("owner", e.target.value)} aria-invalid={!!errors.owner} />
                 </Field>
               </div>
@@ -213,7 +244,7 @@ export function CreateWizard() {
                 <div>
                   <p className="mb-2 text-sm font-medium">Preset</p>
                   <div className="grid grid-cols-1 gap-3 sm:grid-cols-3" role="radiogroup" aria-label="Preset">
-                    {PRESETS.map((p) => (
+                    {engine.presets.map((p) => (
                       <button key={p.id} type="button" role="radio" aria-checked={preset === p.id} onClick={() => applyPreset(p.id)}
                         className={cn("rounded-lg border p-3 text-left transition-colors",
                           preset === p.id ? "border-brand bg-brand/5" : "border-border hover:border-border-strong")}>
@@ -227,7 +258,9 @@ export function CreateWizard() {
                 <div className="grid grid-cols-1 gap-5 md:grid-cols-2">
                   <Field label="Instances" htmlFor="instances" error={errors.instances}
                     hint={form.instances === 1 ? "Single instance: no replica, no automatic failover." : `1 primary + ${form.instances - 1} ${form.instances === 2 ? "replica" : "replicas"} with automatic failover.`}>
-                    <Input id="instances" type="number" min={1} max={9} value={form.instances} onChange={(e) => { setPreset(""); set("instances", Number(e.target.value)); }} />
+                    <Select id="instances" value={form.instances} onChange={(e) => { setPreset(""); set("instances", Number(e.target.value)); }}>
+                      {engine.counts.map((n) => <option key={n} value={n}>{n}</option>)}
+                    </Select>
                   </Field>
                   <TopologyPreview instances={form.instances} />
                   <Field label="CPU request" htmlFor="cpuRequest" error={errors["resources.cpuRequest"]} hint="Per instance, e.g. 500m or 2">
@@ -236,7 +269,7 @@ export function CreateWizard() {
                   <Field label="CPU limit" htmlFor="cpuLimit" error={errors["resources.cpuLimit"]}>
                     <Input id="cpuLimit" value={form.resources.cpuLimit} onChange={(e) => { setPreset(""); setRes("cpuLimit", e.target.value); }} />
                   </Field>
-                  <Field label="Memory request" htmlFor="memoryRequest" error={errors["resources.memoryRequest"]} hint="Per instance, e.g. 1Gi">
+                  <Field label="Memory request" htmlFor="memoryRequest" error={errors["resources.memoryRequest"]} hint={engine.minMemory ? `Per instance, at least ${engine.minMemory}` : "Per instance, e.g. 1Gi"}>
                     <Input id="memoryRequest" value={form.resources.memoryRequest} onChange={(e) => { setPreset(""); setRes("memoryRequest", e.target.value); }} />
                   </Field>
                   <Field label="Memory limit" htmlFor="memoryLimit" error={errors["resources.memoryLimit"]} hint="Equal to the request avoids OOM kills under node pressure.">
@@ -260,12 +293,18 @@ export function CreateWizard() {
                 </Field>
                 <div className="rounded-lg border border-border bg-surface-2/40 p-4 text-sm md:col-span-2">
                   <p className="font-medium">Total provisioned storage: {formatBytes(totals.disk)}</p>
-                  <p className="mt-1 text-muted">{form.instances} × {form.storage.size} PVCs named <code className="font-mono text-xs">{form.name || "<name>"}-1</code> … <code className="font-mono text-xs">{form.name || "<name>"}-{form.instances}</code>.</p>
+                  <p className="mt-1 text-muted">{form.instances} × {form.storage.size} PVCs named <code className="font-mono text-xs">{engine.volumes(form.name || "<name>", form.instances)[0]}</code> … <code className="font-mono text-xs">{engine.volumes(form.name || "<name>", form.instances)[1]}</code>.</p>
                 </div>
               </div>
             )}
 
-            {step === 3 && (
+            {step === 3 && !engine.backups && (
+              <p className="flex gap-2 rounded-lg border border-border p-4 text-sm text-muted">
+                <Info className="mt-0.5 size-4 shrink-0" /> Scheduled backups are not available for {engine.label} yet. Export important data yourself, for example with mysqldump.
+              </p>
+            )}
+
+            {step === 3 && engine.backups && (
               <div className="space-y-5">
                 <label className="flex items-start justify-between gap-6 rounded-lg border border-border p-4">
                   <span>
@@ -302,7 +341,7 @@ export function CreateWizard() {
                 <KeyValue columns={3} items={[
                   { label: "Name", value: form.name },
                   { label: "Namespace", value: form.namespace },
-                  { label: "Engine", value: `PostgreSQL ${form.version}` },
+                  { label: "Engine", value: `${engine.label} ${form.version}` },
                   { label: "Topology", value: form.instances === 1 ? "1 primary" : `1 primary + ${form.instances - 1} replicas` },
                   { label: "Per instance", value: `${form.resources.cpuLimit} CPU · ${form.resources.memoryLimit}` },
                   { label: "Total compute", value: `${totals.cpu} CPU · ${formatBytes(totals.mem)}` },
@@ -313,7 +352,7 @@ export function CreateWizard() {
                 <div>
                   <p className="mb-2 flex items-center gap-2 text-sm font-medium"><Code2 className="size-4 text-muted" /> Resource that will be applied</p>
                   {preview.data ? (
-                    <CodeBlock code={preview.data.yaml} title="postgresql.cnpg.io/v1 · Cluster" />
+                    <CodeBlock code={preview.data.yaml} title={engine.resource} />
                   ) : preview.error ? (
                     <p className="text-sm text-st-failed">{(preview.error as Error).message}</p>
                   ) : (

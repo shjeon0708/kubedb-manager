@@ -20,6 +20,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Table, Td, Th, Tr } from "@/components/ui/table";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { api } from "@/lib/api";
+import { engineOf } from "@/lib/engines";
 import { formatDateTime, timeAgo } from "@/lib/format";
 import { RANGES } from "@/lib/metrics";
 import { STATUS } from "@/lib/status";
@@ -59,7 +60,7 @@ export function DatabaseDetailView({ namespace, name }: { namespace: string; nam
         title={<span className="flex flex-wrap items-center gap-3">{db.name}<StatusBadge status={db.status} /></span>}
         description={
           <span className="flex flex-wrap gap-x-4 gap-y-1">
-            <span>PostgreSQL {db.version}</span>
+            <span>{engineOf(db).label} {db.version}</span>
             <span>Namespace {db.namespace}</span>
             <span>{db.readyInstances}/{db.instances} instances ready</span>
             <span title={formatDateTime(db.createdAt)}>Created {timeAgo(db.createdAt)}</span>
@@ -124,7 +125,7 @@ function OverviewTab({ db }: { db: DatabaseDetail }) {
               { label: "Status", value: <StatusBadge status={db.status} size="sm" /> },
               { label: "Operator phase", value: db.phase || "Waiting for operator" },
               { label: "Current primary", value: db.currentPrimary ? <span className="font-mono text-[13px]">{db.currentPrimary}</span> : "—" },
-              { label: "Engine", value: `PostgreSQL ${db.version}` },
+              { label: "Engine", value: `${engineOf(db).label} ${db.version}` },
               { label: "Instances", value: `${db.readyInstances} of ${db.instances} ready` },
               { label: "Primary node", value: primary?.node ?? "—" },
               { label: "CPU per instance", value: `${db.resources.cpuRequest} request / ${db.resources.cpuLimit} limit` },
@@ -137,7 +138,7 @@ function OverviewTab({ db }: { db: DatabaseDetail }) {
           <CardHeader title="Connection" description="Passwords stay in the Secret; they are never shown here." />
           <CardBody className="space-y-3 text-sm">
             <ConnRow label="Read-write" value={db.connection.readWriteService} />
-            <ConnRow label="Read-only" value={db.connection.readOnlyService} />
+            <ConnRow label={db.engine === "mysql" ? "Any instance" : "Read-only"} value={db.connection.readOnlyService} />
             <ConnRow label="Port" value={String(db.connection.port)} />
             <ConnRow label="Database" value={db.connection.database} />
             <ConnRow label="User" value={db.connection.user} />
@@ -164,7 +165,7 @@ function ConnRow({ label, value }: { label: string; value: string }) {
 
 function InstancesTab({ db }: { db: DatabaseDetail }) {
   if (db.instanceList.length === 0) {
-    return <Card><EmptyState icon={Server} title="No instances yet" description="CloudNativePG creates the primary first, then joins the replicas one by one." /></Card>;
+    return <Card><EmptyState icon={Server} title="No instances yet" description={`${engineOf(db).operator} creates the primary first, then joins the replicas one by one.`} /></Card>;
   }
   return (
     <Card>
@@ -210,7 +211,7 @@ function MetricsTab({ db }: { db: DatabaseDetail }) {
           {RANGES.map((r) => <option key={r.value} value={r.value}>{r.label}</option>)}
         </Select>
       </div>
-      <MetricsGrid namespace={db.namespace} name={db.name} range={range} />
+      <MetricsGrid namespace={db.namespace} name={db.name} engine={db.engine} range={range} />
     </div>
   );
 }
@@ -243,7 +244,7 @@ function ConfigurationTab({ db }: { db: DatabaseDetail }) {
         </CardBody>
       </Card>
       <Card className="xl:col-span-2">
-        <CardHeader title="Conditions" description="Status conditions reported by CloudNativePG." />
+        <CardHeader title="Conditions" description={`Status conditions reported by ${engineOf(db).operator}.`} />
         {db.conditions.length === 0 ? (
           <CardBody className="text-sm text-muted">No conditions reported yet.</CardBody>
         ) : (
@@ -264,7 +265,7 @@ function ConfigurationTab({ db }: { db: DatabaseDetail }) {
         )}
       </Card>
       <Card className="xl:col-span-2">
-        <CardHeader title="PostgreSQL settings" description="Settings changed from their defaults. Use Edit & scale to change them." />
+        <CardHeader title={`${engineOf(db).label} settings`} description="Settings changed from their defaults. Use Edit & scale to change them." />
         <CardBody>
           {Object.keys(db.parameters).length === 0
             ? <p className="text-sm text-muted">All settings are at their defaults.</p>
@@ -289,7 +290,7 @@ function BackupsTab({ db }: { db: DatabaseDetail }) {
             { label: "ScheduledBackup", value: <span className="font-mono text-xs">{db.name}-scheduled</span> },
           ]} />
         ) : (
-          <EmptyState icon={Archive} title="Backups are not enabled" description="This database has no scheduled backup. Backup history and restore-to-new-database are part of the Backup & Recovery module." />
+          <EmptyState icon={Archive} title="Backups are not enabled" description={engineOf(db).backups ? "This database has no scheduled backup. Backup history and restore-to-new-database are part of the Backup & Recovery module." : `Scheduled backups are not available for ${engineOf(db).label} yet. Export important data yourself, for example with mysqldump.`} />
         )}
       </CardBody>
     </Card>
@@ -311,9 +312,9 @@ function YamlTab({ db }: { db: DatabaseDetail }) {
   return (
     <div className="space-y-3">
       <p className="text-sm text-muted">
-        The CloudNativePG <code className="font-mono text-xs">Cluster</code> resource behind this database, as stored in Kubernetes. Everything in this UI maps to fields here.
+        The {engineOf(db).operator} resource behind this database, as stored in Kubernetes. Everything in this UI maps to fields here.
       </p>
-      {error ? <ErrorState error={error} /> : data ? <CodeBlock code={data.yaml} title={`${db.namespace}/${db.name} · postgresql.cnpg.io/v1 Cluster`} /> : <Skeleton className="h-96" />}
+      {error ? <ErrorState error={error} /> : data ? <CodeBlock code={data.yaml} title={`${db.namespace}/${db.name} · ${engineOf(db).resource}`} /> : <Skeleton className="h-96" />}
     </div>
   );
 }
@@ -336,7 +337,7 @@ function DeleteDialog({ db }: { db: DatabaseDetail }) {
   return (
     <Dialog open={open} onOpenChange={(o) => { setOpen(o); setConfirm(""); }}>
       <DialogTrigger asChild><Button variant="danger-outline" size="sm"><Trash2 /> Delete</Button></DialogTrigger>
-      <DialogContent title={`Delete ${db.name}?`} description="This removes the PostgreSQL cluster, its pods and its credentials Secrets.">
+      <DialogContent title={`Delete ${db.name}?`} description="This removes the database, its pods and its credentials Secrets.">
         <form onSubmit={(e) => { e.preventDefault(); del.mutate(); }}>
           <div className="space-y-4 px-5 py-4">
             <div className="rounded-md border border-st-failed/30 bg-st-failed/5 px-3 py-2.5 text-sm">

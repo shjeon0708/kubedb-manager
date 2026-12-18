@@ -25,9 +25,9 @@ export function CopyButton({ value, label = "Copy", className }: { value: string
 /** Monospace value with a copy button, for hostnames and secret names. */
 export function CopyValue({ value }: { value: string }) {
   return (
-    <span className="inline-flex max-w-full items-center gap-1">
+    <span className="inline-flex min-w-0 max-w-full items-center gap-1">
       <code className="truncate font-mono text-[13px]">{value}</code>
-      <CopyButton value={value} label={`Copy ${value}`} />
+      <CopyButton value={value} label={`Copy ${value}`} className="shrink-0" />
     </span>
   );
 }

@@ -41,7 +41,7 @@ func newServerFor(t *testing.T, namespaces ...string) *httptest.Server {
 		Config: cfg, Version: "test",
 		Auth:      auth.New("admin", string(hash), []byte("0123456789abcdef0123456789abcdef"), time.Hour),
 		Databases: database.NewService(clients, cfg.Namespaces, cfg.NamespaceAllowed, pw, log),
-		Clusters:  cluster.NewService(clients, cfg.Namespaces, demo.OperatorNamespace),
+		Clusters:  cluster.NewService(clients, cfg.Namespaces, demo.Operators),
 		Events:    events.NewService(clients, cfg.Namespaces, cfg.NamespaceAllowed),
 		Metrics:   monitoring.Demo{Now: time.Now},
 		Audit:     audit.SlogLogger{L: log},

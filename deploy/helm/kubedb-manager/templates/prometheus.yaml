@@ -79,8 +79,9 @@ data:
             namespaces:
               names: {{ toJson .Values.managedNamespaces }}
         relabel_configs:
-          - source_labels: [__meta_kubernetes_pod_label_cnpg_io_podRole, __meta_kubernetes_pod_container_port_name]
-            regex: instance;metrics
+          # CloudNativePG instances, and the exporter next to each MySQL instance.
+          - source_labels: [__meta_kubernetes_pod_label_cnpg_io_podRole, __meta_kubernetes_pod_label_app_kubernetes_io_managed_by, __meta_kubernetes_pod_container_port_name]
+            regex: instance;.*;metrics|;percona-server-mysql-operator;metrics
             action: keep
           - source_labels: [__meta_kubernetes_namespace]
             target_label: namespace
@@ -138,7 +139,7 @@ spec:
     metadata:
       labels: {{- include "kdm.selector" (dict "root" . "component" "prometheus") | nindent 8 }}
       annotations:
-        checksum/namespaces: {{ toJson .Values.managedNamespaces | sha256sum }}
+        checksum/namespaces: {{ printf "%s v2" (toJson .Values.managedNamespaces) | sha256sum }}
     spec:
       serviceAccountName: {{ $name }}
       securityContext:

@@ -22,13 +22,13 @@ type UpdateRequest struct {
 	Instances   *int       `json:"instances,omitempty"`
 	Resources   *Resources `json:"resources,omitempty"`
 	StorageSize *string    `json:"storageSize,omitempty"`
-	// Parameters sets PostgreSQL settings; an empty value returns one to its default.
+	// Parameters sets engine settings; an empty value returns one to its default.
 	Parameters map[string]string `json:"parameters,omitempty"`
 }
 
-// EditableParameters are the PostgreSQL settings offered in the UI, with the values each accepts.
+// postgresSettings are the PostgreSQL settings offered in the UI, with the values each accepts.
 // The operator owns replication, TLS and archiving settings, so anything else is refused.
-var EditableParameters = map[string]*regexp.Regexp{
+var postgresSettings = map[string]*regexp.Regexp{
 	"max_connections":            regexp.MustCompile(`^[1-9][0-9]{1,4}$`),
 	"shared_buffers":             memoryRe,
 	"effective_cache_size":       memoryRe,
@@ -50,6 +50,7 @@ func (s *Service) Update(ctx context.Context, ns, name string, req UpdateRequest
 		return nil, apperr.New(apperr.Forbidden, "%s was not created by KubeDB Manager and is read-only here", name)
 	}
 
+	e := engineOf(obj)
 	f := map[string]string{}
 	set := func(v any, path ...string) {
 		if err := unstructured.SetNestedField(obj.Object, v, path...); err != nil {
@@ -58,19 +59,20 @@ func (s *Service) Update(ctx context.Context, ns, name string, req UpdateRequest
 	}
 
 	if req.Instances != nil {
-		if *req.Instances < 1 || *req.Instances > 9 {
-			f["instances"] = "Instances must be between 1 and 9"
+		if msg := e.checkInstances(*req.Instances); msg != "" {
+			f["instances"] = msg
 		} else {
-			set(int64(*req.Instances), "spec", "instances")
+			set(int64(*req.Instances), e.instancesPath...)
 		}
 	}
 	if r := req.Resources; r != nil {
 		checkPair(f, "resources.cpu", r.CPURequest, r.CPULimit)
 		checkPair(f, "resources.memory", r.MemoryRequest, r.MemoryLimit)
+		e.checkMemory(f, r.MemoryRequest)
 		set(map[string]any{
 			"requests": map[string]any{"cpu": r.CPURequest, "memory": r.MemoryRequest},
 			"limits":   map[string]any{"cpu": r.CPULimit, "memory": r.MemoryLimit},
-		}, "spec", "resources")
+		}, e.resourcesPath...)
 	}
 	if req.StorageSize != nil {
 		msg, err := s.checkExpansion(ctx, obj, *req.StorageSize)
@@ -80,20 +82,25 @@ func (s *Service) Update(ctx context.Context, ns, name string, req UpdateRequest
 		if msg != "" {
 			f["storageSize"] = msg
 		} else {
-			set(*req.StorageSize, "spec", "storage", "size")
+			set(*req.StorageSize, e.storageSizePath...)
 		}
 	}
 	for k, v := range req.Parameters {
-		re, ok := EditableParameters[k]
+		re, ok := e.parameters[k]
 		switch {
 		case !ok:
 			f["parameters."+k] = "This parameter cannot be changed here"
-		case v == "":
-			unstructured.RemoveNestedField(obj.Object, "spec", "postgresql", "parameters", k)
-		case !re.MatchString(v):
+		case v != "" && !re.MatchString(v):
 			f["parameters."+k] = "Invalid value"
 		default:
-			set(v, "spec", "postgresql", "parameters", k)
+			if err := e.setParameter(obj, k, v); err != nil {
+				f["parameters."+k] = "Cannot change this field"
+			}
+		}
+	}
+	if e.fitMemory != nil && (req.Resources != nil || len(req.Parameters) > 0) && len(f) == 0 {
+		if field, msg := e.fitMemory(obj); msg != "" {
+			f[field] = msg
 		}
 	}
 	if err := apperr.Validation(f); err != nil {
@@ -101,7 +108,7 @@ func (s *Service) Update(ctx context.Context, ns, name string, req UpdateRequest
 	}
 
 	// The object carries its resourceVersion, so a concurrent change is refused rather than overwritten.
-	out, err := s.kube.Dynamic.Resource(kube.CNPGCluster).Namespace(ns).Update(ctx, obj, metav1.UpdateOptions{})
+	out, err := s.kube.Dynamic.Resource(e.gvr).Namespace(ns).Update(ctx, obj, metav1.UpdateOptions{})
 	if apierrors.IsConflict(err) {
 		return nil, apperr.New(apperr.Conflict, "%s changed in the meantime. Reload and try again.", name)
 	}
@@ -122,7 +129,7 @@ func (s *Service) checkExpansion(ctx context.Context, obj *unstructured.Unstruct
 	if err != nil {
 		return "Use a size such as 10Gi", nil
 	}
-	cur, err := resource.ParseQuantity(str(obj.Object, "spec", "storage", "size"))
+	cur, err := resource.ParseQuantity(str(obj.Object, engineOf(obj).storageSizePath...))
 	if err != nil {
 		return "The current size is unknown", nil
 	}
@@ -136,7 +143,7 @@ func (s *Service) checkExpansion(ctx context.Context, obj *unstructured.Unstruct
 	if err != nil {
 		return "", kubeErr(err, "read storage classes")
 	}
-	name := str(obj.Object, "spec", "storage", "storageClass")
+	name := str(obj.Object, engineOf(obj).storageClassPath...)
 	for _, sc := range list.Items {
 		if sc.Name == name || (name == "" && isDefaultClass(sc)) {
 			if sc.AllowVolumeExpansion != nil && *sc.AllowVolumeExpansion {
@@ -159,15 +166,4 @@ func reason(err error) string {
 		msg = msg[i:]
 	}
 	return msg
-}
-
-// parameters returns the editable PostgreSQL settings that are set on a Cluster.
-func parameters(obj *unstructured.Unstructured) map[string]string {
-	out := map[string]string{}
-	for k := range EditableParameters {
-		if v := str(obj.Object, "spec", "postgresql", "parameters", k); v != "" {
-			out[k] = v
-		}
-	}
-	return out
 }

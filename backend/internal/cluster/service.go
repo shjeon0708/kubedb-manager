@@ -1,9 +1,10 @@
 // Package cluster reports on the Kubernetes cluster the manager is connected to:
-// nodes, storage, the managed namespaces and whether CloudNativePG is installed.
+// nodes, storage, the managed namespaces and which database operators are installed.
 package cluster
 
 import (
 	"context"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -12,6 +13,7 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/runtime/schema"
 
 	"github.com/shjeon0708/kubedb-manager/backend/internal/apperr"
 	"github.com/shjeon0708/kubedb-manager/backend/internal/kube"
@@ -30,7 +32,9 @@ type Summary struct {
 	KubernetesVersion string        `json:"kubernetesVersion"`
 	NodeCount         int           `json:"nodeCount"`
 	ReadyNodes        int           `json:"readyNodes"`
-	Operator          Operator      `json:"operator"`
+	// Operator is CloudNativePG; Operators lists every supported operator.
+	Operator  Operator   `json:"operator"`
+	Operators []Operator `json:"operators"`
 }
 
 // Detail adds the nodes, storage classes and namespaces.
@@ -41,8 +45,9 @@ type Detail struct {
 	Namespaces     []Namespace    `json:"namespaces"`
 }
 
-// Operator is the install state of CloudNativePG.
+// Operator is the install state of a database operator.
 type Operator struct {
+	Engine    string        `json:"engine"`
 	Name      string        `json:"name"`
 	Installed bool          `json:"installed"`
 	Version   string        `json:"version,omitempty"`
@@ -89,14 +94,17 @@ type Namespace struct {
 
 // Service reads cluster state.
 type Service struct {
-	kube              *kube.Clients
-	namespaces        []string
-	operatorNamespace string
+	kube       *kube.Clients
+	namespaces []string
+	operators  OperatorNamespaces
 }
 
+// OperatorNamespaces says where the operators run. An empty value means their Deployment is not read.
+type OperatorNamespaces struct{ PostgreSQL, MySQL string }
+
 // NewService builds the cluster service.
-func NewService(c *kube.Clients, namespaces []string, operatorNamespace string) *Service {
-	return &Service{kube: c, namespaces: namespaces, operatorNamespace: operatorNamespace}
+func NewService(c *kube.Clients, namespaces []string, operators OperatorNamespaces) *Service {
+	return &Service{kube: c, namespaces: namespaces, operators: operators}
 }
 
 // List returns the connected clusters (one, for now).
@@ -163,13 +171,22 @@ func (s *Service) Get(ctx context.Context, id string) (*Detail, error) {
 	for _, ns := range s.namespaces {
 		d.Namespaces = append(d.Namespaces, s.namespace(ctx, ns))
 	}
-	d.Operator = s.operator(ctx)
+	d.Operator = s.operator(ctx, Operator{Engine: "postgresql", Name: "CloudNativePG", Namespace: s.operators.PostgreSQL}, kube.CNPGCluster, "cnpg", "cloudnative-pg")
+	my := s.operator(ctx, Operator{Engine: "mysql", Name: "Percona Operator for MySQL", Namespace: s.operators.MySQL}, kube.PerconaMySQL, "ps-operator", "percona-server-mysql-operator")
+	if !my.Installed {
+		// MySQL is optional, so a missing operator is not a fault of the cluster.
+		my.Status, my.Message = status.Unknown, "Not installed. Install this operator to create MySQL databases."
+	}
+	d.Operators = []Operator{d.Operator, my}
 
 	nodeState := status.Healthy
 	if d.ReadyNodes < d.NodeCount {
 		nodeState = status.Degraded
 	}
 	d.Status = status.Worst(nodeState, d.Operator.Status)
+	if my.Status == status.Failed {
+		d.Status = status.Worst(d.Status, my.Status)
+	}
 	return d, nil
 }
 
@@ -223,19 +240,24 @@ func (s *Service) namespace(ctx context.Context, name string) Namespace {
 	return out
 }
 
-func (s *Service) operator(ctx context.Context) Operator {
-	op := Operator{Name: "CloudNativePG", Namespace: s.operatorNamespace}
-	if _, err := s.kube.Core.Discovery().ServerResourcesForGroupVersion(kube.CNPGCluster.GroupVersion().String()); err != nil {
+// operator completes op with what the cluster reports. names are substrings of the operator's Deployment name.
+func (s *Service) operator(ctx context.Context, op Operator, gvr schema.GroupVersionResource, names ...string) Operator {
+	if _, err := s.kube.Core.Discovery().ServerResourcesForGroupVersion(gvr.GroupVersion().String()); err != nil {
 		op.Status = status.Failed
-		op.Message = "CloudNativePG CRDs are not installed. Install the operator before creating databases."
+		op.Message = op.Name + " CRDs are not installed. Install the operator before creating databases."
 		return op
 	}
 	op.Installed = true
-	deps, err := s.kube.Core.AppsV1().Deployments(s.operatorNamespace).List(ctx, metav1.ListOptions{})
+	if op.Namespace == "" {
+		op.Status = status.Unknown
+		op.Message = "CRDs found; set the operator's namespace in the Helm values to see its health"
+		return op
+	}
+	deps, err := s.kube.Core.AppsV1().Deployments(op.Namespace).List(ctx, metav1.ListOptions{})
 	if err != nil {
 		op.Status = status.Unknown
 		if apierrors.IsForbidden(err) {
-			op.Message = "CRDs found; not allowed to read the operator Deployment in " + s.operatorNamespace
+			op.Message = "CRDs found; not allowed to read the operator Deployment in " + op.Namespace
 		} else {
 			op.Message = "CRDs found; operator Deployment state unknown"
 		}
@@ -243,14 +265,14 @@ func (s *Service) operator(ctx context.Context) Operator {
 	}
 	var dep *appsv1.Deployment
 	for i := range deps.Items {
-		if strings.Contains(deps.Items[i].Name, "cnpg") || strings.Contains(deps.Items[i].Name, "cloudnative-pg") {
+		if slices.ContainsFunc(names, func(n string) bool { return strings.Contains(deps.Items[i].Name, n) }) {
 			dep = &deps.Items[i]
 			break
 		}
 	}
 	if dep == nil {
 		op.Status = status.Warning
-		op.Message = "CRDs found but no operator Deployment in " + s.operatorNamespace
+		op.Message = "CRDs found but no operator Deployment in " + op.Namespace
 		return op
 	}
 	for _, c := range dep.Spec.Template.Spec.Containers {

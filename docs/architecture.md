@@ -1,6 +1,6 @@
 # 아키텍처
 
-KubeDB Manager는 **Kubernetes에 PostgreSQL을 만들고 운영하는 웹 콘솔**이다. 데이터베이스를 직접 실행하지 않는다. 사용자의 의도를 CloudNativePG(CNPG) Custom Resource로 바꿔 쓰고, 실제 생성·복제·Failover는 Operator가 맡는다.
+KubeDB Manager는 **Kubernetes에 PostgreSQL과 MySQL을 만들고 운영하는 웹 콘솔**이다. 데이터베이스를 직접 실행하지 않는다. 사용자의 의도를 CloudNativePG(CNPG) Custom Resource로 바꿔 쓰고, 실제 생성·복제·Failover는 Operator가 맡는다.
 
 ## 1. 구성 요소
 
@@ -20,6 +20,7 @@ flowchart LR
 | web | UI 렌더링, `/api/*`를 API로 프록시(같은 출처 → HttpOnly 쿠키 유지, CORS 불필요) | `frontend/` |
 | api | 인증, 입력 검증, CNPG 리소스 생성/삭제, 상태 해석·진단, 지표 조회, 감사 로그 | `backend/` |
 | CloudNativePG | PostgreSQL Pod·PVC·Service 생성, 복제, 자동 Failover, 백업 실행 | 클러스터에 별도 설치 |
+| Percona Operator for MySQL | MySQL Pod·PVC·Service 생성, Group Replication, 자동 Failover | 클러스터에 별도 설치 (선택) |
 | Prometheus | CNPG exporter와 kubelet 지표 수집 | 선택 (없으면 지표 화면만 비활성) |
 
 ## 2. 백엔드 패키지
@@ -111,7 +112,7 @@ v0.1은 Metadata DB 없이 동작한다. 저장할 것이 감사 로그뿐인 �
 | 결정 | 이유 |
 |---|---|
 | Go + client-go | Kubernetes 생태계 표준. fake 클라이언트·envtest로 테스트, 이후 CLI/컨트롤러 확장 |
-| CNPG만 지원 (v0.1) | PostgreSQL 전용·CRD 중심. `database` 패키지가 엔진 경계 — 다른 Operator는 같은 인터페이스로 추가 |
+| 엔진마다 Operator 하나 | PostgreSQL은 CloudNativePG, MySQL은 Percona(Group Replication). `database/engine.go`가 엔진 경계 — 다른 Operator도 같은 구조로 추가 |
 | Dynamic client로 CRD 접근 | CNPG Go 모듈 의존 없이 버전 차이에 덜 민감 |
 | 관리 네임스페이스 허용 목록 | RBAC를 네임스페이스 Role로 한정, 요청 단계에서도 차단 |
 | `managed-by` 라벨이 있는 DB만 삭제 | 외부에서 만든 클러스터는 읽기 전용 |

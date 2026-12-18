@@ -7,6 +7,7 @@ import { Card, CardBody, CardHeader } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Table, Td, Th, Tr } from "@/components/ui/table";
 import { api } from "@/lib/api";
+import { engineOf } from "@/lib/engines";
 import { formatBytes, parseQuantity, timeAgo } from "@/lib/format";
 
 export function ClustersView() {
@@ -33,18 +34,22 @@ export function ClustersView() {
             </CardBody>
           </Card>
 
-          <Card>
-            <CardHeader title={<span className="flex items-center gap-2"><Puzzle className="size-4 text-muted" />PostgreSQL operator</span>} action={<StatusBadge status={data.operator.status} size="sm" />} />
-            <CardBody>
-              <KeyValue columns={4} items={[
-                { label: "Operator", value: data.operator.name },
-                { label: "Installed", value: data.operator.installed ? "Yes" : "No" },
-                { label: "Version", value: data.operator.version ?? "—" },
-                { label: "Namespace", value: data.operator.namespace ?? "—" },
-              ]} />
-              {data.operator.message && <p className="mt-4 text-sm text-muted">{data.operator.message}</p>}
-            </CardBody>
-          </Card>
+          <div className="grid grid-cols-1 gap-6 xl:grid-cols-2">
+            {data.operators.map((op) => (
+              <Card key={op.engine}>
+                <CardHeader title={<span className="flex items-center gap-2"><Puzzle className="size-4 text-muted" />{engineOf(op).label} operator</span>} action={<StatusBadge status={op.status} size="sm" />} />
+                <CardBody>
+                  <KeyValue columns={2} items={[
+                    { label: "Operator", value: op.name },
+                    { label: "Installed", value: op.installed ? "Yes" : "No" },
+                    { label: "Version", value: op.version || "—" },
+                    { label: "Namespace", value: op.namespace || "—" },
+                  ]} />
+                  {op.message && <p className="mt-4 text-sm text-muted">{op.message}</p>}
+                </CardBody>
+              </Card>
+            ))}
+          </div>
 
           <Card>
             <CardHeader title={<span className="flex items-center gap-2"><Boxes className="size-4 text-muted" />Nodes</span>} />

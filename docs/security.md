@@ -9,7 +9,7 @@
 | CSRF | 쿠키 `SameSite=Strict` + 변경 요청은 `application/json`만 허용(HTML 폼으로 보낼 수 없는 타입) |
 | 토큰 위조 | HS256만 허용(`alg: none` 거부), `exp` 필수, 비밀키 32바이트 이상 검증 후 기동 |
 | 클릭재킹, MIME 스니핑 | `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`, API 응답 `Cache-Control: no-store` |
-| 과도한 Kubernetes 권한 | 관리 네임스페이스마다 Role(Cluster/Backup CR, Secret get/create/patch/delete, Pod/PVC/Event 읽기). 클러스터 범위는 노드·StorageClass 읽기와 지정 네임스페이스 get만. Secret `list`는 주지 않음 |
+| 과도한 Kubernetes 권한 | 관리 네임스페이스마다 Role(PostgreSQL·MySQL Operator CR, Backup CR, Secret get/create/patch/delete, Pod/PVC/Event 읽기). 클러스터 범위는 노드·StorageClass 읽기와 지정 네임스페이스 get만. Secret `list`는 주지 않음 |
 | 다른 팀 네임스페이스 접근 | RBAC 외에 API가 요청 단계에서 허용 목록 검사(403) |
 | 외부에서 만든 DB 삭제 | `app.kubernetes.io/managed-by=kubedb-manager` 라벨 없는 DB는 삭제 거부 |
 | 실수로 삭제 | 이름 재입력 확인을 UI와 API 모두에서 강제, 감사 로그 기록 |
@@ -37,6 +37,11 @@
 - 단일 관리자 계정. 역할 구분·OIDC는 v0.2.
 - 로그인 제한은 프로세스 메모리 기반(API 레플리카 1개 전제). 프록시 뒤라 주소 단위가 web Pod 주소로 합쳐질 수 있다.
 - 토큰 폐기 목록이 없어 로그아웃해도 발급된 토큰은 만료(기본 60분)까지 유효하다.
+
+## MySQL
+
+- 앱 계정은 만들 때 정한 DB 하나에만 권한을 갖는다. root와 Operator 계정의 비밀번호는 Operator가 `<이름>-secrets`에 만든다.
+- 지표 수집 컨테이너는 Operator의 `monitor` 계정으로 같은 Pod 안에서만 접속하고, 지표 포트(9104)는 클러스터 안에서 인증 없이 열린다.
 
 ## 알람과 모니터링
 
